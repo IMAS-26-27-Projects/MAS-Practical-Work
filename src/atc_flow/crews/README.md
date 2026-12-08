@@ -31,7 +31,11 @@ Rules agreed for all crews:
 - Each crew writes its result to an intermediate file in `output/` and reads its input
   from the previous crew's file, so it can be run and tested on its own.
 - The only `{placeholders}` allowed in the YAML are the kickoff inputs that the flow passes:
-  `{scenario_dir}` and `{output_dir}` (checked by `tests/test_crews.py`).
+  `{scenario_dir}`, `{output_dir}` and, for Tactical Resolution, `{conflicts_file}` (checked by
+  `tests/test_crews.py`).
+- Tactical Resolution reads only `02` (first attempt) or `04` (retry). Both are
+  self-contained: code copies into them the context of each conflict, so the agents never read
+  the raw files. Agents output only their decisions; code merges them with the tool results.
 - Structured outputs use Pydantic models (`output_pydantic`). Reuse the models in
   `models.py` (#30) and `tools/conflict_detection.py`.
 - Agents never compute separations by themselves: they call `ConflictDetectionTool`.

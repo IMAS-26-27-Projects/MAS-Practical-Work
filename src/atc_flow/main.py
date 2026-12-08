@@ -125,7 +125,10 @@ class ATCFlow(Flow[ATCState]):
             load_airspace_graph(Path(data.scenario_dir) / "airspace.graphml"),
         )
         self.state.surveillance = SurveillanceOutput(
-            conflicts=[ClassifiedConflict.from_detection(c) for c in detection.conflicts],
+            # TODO(#40): pass nearby_zones from the zones of 01b.
+            conflicts=[
+                ClassifiedConflict.from_detection(c, data.priorities) for c in detection.conflicts
+            ],
             checked_aircraft=[p.aircraft_id for p in data.flight_plans],
             lateral_threshold_nm=detection.lateral_threshold_nm,
             vertical_threshold_ft=detection.vertical_threshold_ft,

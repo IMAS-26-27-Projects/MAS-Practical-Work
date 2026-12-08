@@ -2,14 +2,18 @@
 
 Check every proposed manoeuvre again and approve or reject it with structured feedback.
 
-Reads ``01``, ``01b`` and ``03_tactical_resolution.json``; writes ``04_safety_validation.json``.
-Agents and tasks are placeholders; the flow still uses a deterministic step.
+Reads ``01``, ``01b``, ``02`` and ``03_tactical_resolution.json``; writes
+``04_safety_validation.json``. The ATC Supervisor only outputs its reviews
+(``SupervisorReviews``); code merges them with the detector result and the context of ``02`` so
+that ``04`` is self-contained for a retry (issue #32). Agents and tasks are placeholders; the
+flow still uses a deterministic step.
 """
 
 from crewai import Agent, Crew, Process, Task
 from crewai.agents.agent_builder.base_agent import BaseAgent
 from crewai.project import CrewBase, agent, crew, task
 
+from atc_flow.models import SupervisorReviews
 from atc_flow.tools.conflict_tool import ConflictDetectionTool
 
 
@@ -42,7 +46,10 @@ class SafetyValidationCrew:
 
     @task
     def review_manoeuvres(self) -> Task:
-        return Task(config=self.tasks_config["review_manoeuvres"])  # type: ignore[index]
+        return Task(
+            config=self.tasks_config["review_manoeuvres"],  # type: ignore[index]
+            output_pydantic=SupervisorReviews,
+        )
 
     @crew
     def crew(self) -> Crew:

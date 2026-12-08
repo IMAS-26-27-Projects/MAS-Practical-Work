@@ -12,6 +12,6 @@ review_manoeuvres:
   description: >
     Decide on every manoeuvre from the verification result.
   expected_output: >
-    One decision per manoeuvre: approved or rejected, with the reason and a suggestion when
-    rejected.
+    One review per manoeuvre: approved or rejected, with the reason and a suggestion when
+    rejected. The conflict data is added by the flow, not copied by you.
   agent: atc_supervisor

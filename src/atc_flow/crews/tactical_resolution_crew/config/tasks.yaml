@@ -1,16 +1,23 @@
 # Skeleton (issue #13). Full definitions: see the crew issue (#43-#48).
+# The flow passes {conflicts_file}: 02_surveillance.json on the first attempt and
+# 04_safety_validation.json on a retry (issue #32). No other file is read by the agents.
 
 build_options_brief:
   description: >
-    Read {output_dir}/02_surveillance.json and build the options brief of every conflict to
-    solve.
+    Read the conflicts to solve from {conflicts_file}. Call the options tool, and for each
+    conflict shortlist the ids of the options worth considering, add the supervisor feedback
+    when there is one, and describe each shortlisted option in one line.
   expected_output: >
-    One brief per conflict with the movable aircraft and the simulated candidate manoeuvres.
+    One entry per conflict with the shortlisted option ids, best first, the feedback and a
+    one-line note per option. Refer to options only by their id.
   agent: resolution_options_analyst
 
 choose_manoeuvres:
   description: >
-    Choose one manoeuvre per conflict from the options brief.
+    Choose one option per conflict from the options brief.
   expected_output: >
-    One manoeuvre per conflict with its parameters and a one-sentence rationale.
+    One choice per conflict: the conflict id, the id of the chosen option and a one-sentence
+    rationale.
   agent: executive_controller
+  context:
+    - build_options_brief
