@@ -1,114 +1,338 @@
-# ATC Conflict Detection & Resolution - Multi-Agent System
+# ATC Conflict Detection and Resolution with CrewAI
 
-Practical work of *Multi-Agent Systems* (ETSE-URV / MAI, 2026-27), **Team 11**.
+**A multi-agent system that reads an air traffic scenario, detects every loss of separation, proposes and verifies resolution manoeuvres, and writes an ATC report.**
 
-A [CrewAI](https://docs.crewai.com) flow that receives an air traffic scenario (airspace graph,
-aircraft and flight plans), detects losses of separation, proposes resolution manoeuvres and
-writes an ATC report in Markdown. It is not a real-time system: it reads the inputs, analyses
-them, writes the report and ends.
+[![CI](https://github.com/IMAS-26-27-Projects/MAS-Practical-Work/actions/workflows/ci.yml/badge.svg)](https://github.com/IMAS-26-27-Projects/MAS-Practical-Work/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.10%20%E2%80%93%203.13-3776AB)
+![CrewAI](https://img.shields.io/badge/CrewAI-1.15.22-FF5A50)
+![Separation](https://img.shields.io/badge/separation-5%20NM%20%2F%201000%20ft-2E5F8A)
+![Status](https://img.shields.io/badge/status-Task%202%20(flow%20skeleton)-B4462B)
 
-> **Status:** Task 1 (design). The flow in `src/atc_flow/main.py` is a baseline that only
-> encodes the mandatory structure, with deterministic placeholders instead of crews. It already
-> runs end to end without an LLM.
+Practical work of *Introduction to Multi-Agent Systems* (IMAS), Master in Artificial Intelligence, ETSE-URV, 2026-27. **Team 11**.
 
-## How it works
+---
 
-```
-inputs ─► Data Management ─► Surveillance & Conflict ─► router ─┬─ conflicts ─► Tactical Resolution ─┐
-                                                                 └─ no conflicts ─────────────────────┴─► Reporting ─► report.md
-```
+## Highlights
 
-Each step writes an intermediate file to `output/` (`01_data_management.json`,
-`02_surveillance.json`, `03_tactical_resolution.json`, `report.md`) so that every crew can be
-developed and tested on its own.
+- **Six crews, two deterministic routers.** The four crews required by the assignment (Data Management, Surveillance & Conflict, Tactical Resolution, Reporting) plus two of our own: **Airspace Constraints** (weather, restricted zones, airport constraints) and **Safety Validation** (an independent check of every manoeuvre).
+- **Numbers come from tools, decisions come from agents.** Separations, trajectories and hazard zones are computed by deterministic tools; the language models interpret, prioritise and decide, but never compute a distance.
+- **One detector, one source of truth.** Every conflict, aircraft-aircraft or aircraft-zone, is found by the same function, ported from the course notebook and covered by tests.
+- **A bounded feedback loop.** Rejected manoeuvres go back to Tactical Resolution at most twice; the counter lives in the flow state, so no model can skip it. What is still unsafe after that is flagged for a human controller.
+- **Every crew can be run and tested alone.** Crews communicate only through typed intermediate files in `output/`.
+- **Runs without an LLM in CI.** The flow runs end to end with deterministic placeholders, so the structure and the routers are tested on every pull request.
 
-Conflicts are detected by a deterministic custom tool (`ConflictDetectionTool`, ported from the
-course notebook): two aircraft are in conflict when they are simultaneously within **5 NM**
-horizontally **and 1000 ft** vertically. Agents use the tool and reason about its output; they
-never compute separations themselves.
+## Table of contents
 
-## Setup
+- [Highlights](#highlights)
+- [The problem](#the-problem)
+- [Design principles](#design-principles)
+- [Architecture](#architecture)
+- [Project status and roadmap](#project-status-and-roadmap)
+- [Getting started](#getting-started)
+- [Usage](#usage)
+- [Inputs and outputs](#inputs-and-outputs)
+- [Testing and quality](#testing-and-quality)
+- [Repository structure](#repository-structure)
+- [Contributing](#contributing)
+- [Deliveries](#deliveries)
+- [Team](#team)
+- [References](#references)
+- [License and acknowledgements](#license-and-acknowledgements)
 
-Requirements: Python 3.10-3.13, [uv](https://docs.astral.sh/uv/) and, to run the agents,
-[Ollama](https://ollama.com) with the model used in the labs (`qwen3.5:4b`).
+## The problem
 
-```bash
-git clone <repo-url> && cd <repo>
-uv sync                      # creates .venv with crewai 1.15.22 and the dev tools
-cp .env.example .env         # choose the model / scenario
-uv run pre-commit install    # git hooks (once per clone)
-```
+En-route air traffic control keeps aircraft apart. Given a scenario, the system must find every pair of aircraft whose planned trajectories come too close, propose manoeuvres that remove the conflicts, and report the result. It is not a real-time system: it reads the inputs, analyses them, writes the report and ends.
 
-## Running
-
-```bash
-uv run crewai run                                       # default scenario (sample_conflict)
-ATC_SCENARIO=data/scenarios/sample_no_conflict uv run crewai run
-uv run crewai flow plot                                 # interactive diagram of the flow
-```
-
-## Inputs
-
-A scenario is a folder in `data/scenarios/` with three files:
-
-| File | Content |
+| | |
 |---|---|
-| `airspace.graphml` | Directed graph. Nodes = waypoints (`latitude`, `longitude`); edges = airways (`distance_nm`). |
-| `aircraft.json` | `[{"id": "AC1", "speed_kt": 480}, ...]` |
-| `flight_plans.json` | `[{"aircraft_id": "AC1", "route": ["A", "B"], "departure_time_s": 0, "cruise_altitude_ft": 30000}, ...]` |
+| **Inputs** | An airspace graph (waypoints and airways), the aircraft and their speeds, and one flight plan per aircraft (route, departure time, cruise altitude). Optionally, a weather snapshot, restricted zones and airport constraints. |
+| **Conflict** | Two aircraft simultaneously within **5 NM** horizontally **and** **1000 ft** vertically (ICAO Doc 4444 en-route minima). With the optional inputs, also an aircraft inside an active constraint zone. |
+| **Manoeuvres** | Level change (1000 ft steps, ±4000 ft), speed change (0.01 Mach steps, at most ±5%), ground delay or hold (whole minutes), reroute (another path of the graph between the same endpoints). |
+| **Output** | `report.md`: situation, conflicts, approved manoeuvres with standard radio instructions, conflicts that require a human controller, and rejected flight plans with their reasons. |
 
-Included: the three examples from the Campus Virtual (`sample_no_conflict`, `sample_conflict`,
-`sample_conflict_2`). Our own scenarios will be added here.
+The assignment fixes the four mandatory crews and one rule for the flow: **Tactical Resolution runs only when conflicts are detected**.
 
-## Repository layout
+## Design principles
 
+These five rules guided every design decision (Task 1 report, Section 3):
+
+1. **A new crew only for a new step in the flow.** An idea that only adds information to an existing step becomes an agent in that crew.
+2. **One detector.** No crew checks separations with its own logic.
+3. **Numbers come from tools, decisions come from agents.**
+4. **Files as the interface.** Each crew reads the files of the previous crews and writes one intermediate file validated by a Pydantic model.
+5. **Static inputs.** Everything is given as files at the start; nothing is downloaded while the system runs. Real weather is downloaded once and stored in the scenario.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    IN[/"airspace.graphml<br/>aircraft.json<br/>flight_plans.json"/] --> DM[Data Management]
+    CIN[/"weather.json<br/>restricted_zones.json<br/>airport_constraints.json"/] --> AC
+    DM -->|01_data_management.json| AC[Airspace Constraints *]
+    AC -->|01b_airspace_constraints.json| SC[Surveillance & Conflict]
+    SC -->|02_surveillance.json| R1{Router 1<br/>conflicts?}
+    R1 -->|yes| TR[Tactical Resolution]
+    R1 -->|no| RP[Reporting]
+    TR -->|03_tactical_resolution.json| SV[Safety Validation *]
+    SV -->|04_safety_validation.json| R2{Router 2<br/>all approved?}
+    R2 -->|"rejected, iteration < 2"| TR
+    R2 -->|"approved, or still rejected<br/>at iteration 2 (flagged)"| RP
+    RP --> OUT[/report.md/]
 ```
-src/atc_flow/
-├── main.py                 # flow + router
-├── crews/                  # one folder per crew (agents.yaml, tasks.yaml, crew.py)
-└── tools/
-    ├── conflict_detection.py   # deterministic detector (no LLM)
-    └── conflict_tool.py        # CrewAI custom tool wrapper
-data/scenarios/             # input scenarios
-docs/task1/                 # Task 1 report plan and sources
-docs/minutes/               # agendas and minutes (copy of the Campus Virtual forum)
-docs/reference/             # course notebook (original)
-tests/                      # pytest (no LLM in CI)
+
+\* Additional crews proposed by the team. Every crew can also read the earlier intermediate files.
+
+### Crews and agents
+
+Each agent is inspired by a real role in air traffic management. All crews use a sequential process; independent tasks run asynchronously and are merged by deterministic code.
+
+| Crew | Agents | Purpose | Tools |
+|---|---|---|---|
+| **Data Management** | Flight Data Assistant, Trajectory Planner, Flight Priority Officer | Validate and normalise the inputs, build the 4D trajectories, mark priority flights (`STS/MEDEVAC`, `7700`, ...) | `ScenarioLoaderTool`, `TrajectoryTool`, `PriorityRulesTool` |
+| **Airspace Constraints \*** | Weather Data Collector, Weather Hazard Analyst, Airspace Manager | Turn weather, restricted zones and airport constraints into wind per level and *constraint zones* | `WeatherSnapshotTool`, `WeatherHazardTool`, `AirspaceRestrictionTool` |
+| **Surveillance & Conflict** | Radar Controller, Conflict Analyst | Detect every loss of separation and order the conflicts by severity | `ConflictDetectionTool`, `SeverityTool` |
+| **Tactical Resolution** | Resolution Options Analyst ([#32](../../issues/32)), Executive Controller | Prepare the simulated options for each conflict, then choose one manoeuvre per conflict | `ResolutionOptionsTool`, `ManoeuvreSimulatorTool` |
+| **Safety Validation \*** | Verification Officer, ATC Supervisor | Re-run the detector on the modified plans; approve or reject with structured feedback | `ConflictDetectionTool`, `SeverityTool` |
+| **Reporting** | ATC Report Officer, Radio Communications Officer | Write the Markdown report and the standard radio instructions | `FileReadTool`, `PhraseologyTool` |
+
+**Change after Task 1.** Following the lecturer's feedback on the design presentation, the Tactical Resolution crew gets a second agent that preprocesses the incoming data, so the Executive Controller only chooses among options that a tool has already simulated. The same agent groups the conflicts into independent clusters, which is what a future parallel resolution per cluster would need. The decision is tracked in [#32](../../issues/32).
+
+### Routers
+
+Both routers are plain Python functions of the flow, not agents:
+
+- **Router 1** goes to Tactical Resolution if `02_surveillance.json` contains at least one conflict; otherwise straight to Reporting.
+- **Router 2** goes to Reporting when every manoeuvre is approved. Otherwise it sends **only the rejected conflicts** back to Tactical Resolution with the supervisor's feedback, at most twice (`MAX_RETRIES = 2`). A conflict still rejected after that is reported as *requires human controller*, together with the last manoeuvre and the reason it was rejected.
+
+**Worked example** (`sample_conflict`): AC1 and AC2 fly the same airway in opposite directions at FL300. The detector finds a head-on conflict at t = 112.5 s, Router 1 sends it to Tactical, the Executive Controller climbs AC2 to FL320, the Verification Officer finds no remaining conflict (2000 ft vertical), the supervisor approves, and the report reads *"AC2, climb to flight level 320, due traffic"*.
+
+## Project status and roadmap
+
+The full design is documented in the Task 1 report. The code is being built in the order below; every item is a GitHub issue on the [project board](https://github.com/orgs/IMAS-26-27-Projects/projects/1).
+
+| Component | Status |
+|---|---|
+| Deterministic conflict detector (aircraft-aircraft) and `ConflictDetectionTool` | ✅ Implemented and tested |
+| Flow with Router 1, running end to end without an LLM | ✅ Implemented and tested |
+| CI: lint, tests and a flow run on every scenario | ✅ Running |
+| Pydantic models of the intermediate files | 🔄 Task 2 · [#30](../../issues/30) |
+| Skeletons of the six crews | 🔄 Task 2 · [#13](../../issues/13) |
+| Complete flow: six crews, Router 2, retry loop | 🔄 Task 2 · [#31](../../issues/31) |
+| Second Tactical Resolution agent | 🔄 Task 2 · [#32](../../issues/32) |
+| Flow plot and Task 2 ZIP | 🔄 Task 2 · [#15](../../issues/15) |
+| Optional inputs, Open-Meteo snapshot script, own scenarios | ⏳ Final · [#33](../../issues/33), [#34](../../issues/34) |
+| Custom tools (zones, severity, simulator, phraseology, ...) | ⏳ Final · [#36](../../issues/36)–[#42](../../issues/42) |
+| Full agents and tasks of each crew | ⏳ Final · [#43](../../issues/43)–[#48](../../issues/48) |
+| End-to-end evaluation with the LLM, final report and slides | ⏳ Final · [#49](../../issues/49)–[#51](../../issues/51) |
+
+## Getting started
+
+**Prerequisites**
+
+- Python 3.10-3.13 and [uv](https://docs.astral.sh/uv/).
+- To run the agents, one of:
+  - [Ollama](https://ollama.com) with the model used in the course labs (`qwen3.5:4b`), or
+  - the department LLM at `ia.deim.urv.cat`, reachable through the URV VPN (`scripts/vpn.sh`, needs `openfortivpn`).
+
+The CI and the default test suite need **no LLM**.
+
+**Installation**
+
+```bash
+git clone https://github.com/IMAS-26-27-Projects/MAS-Practical-Work.git
+cd MAS-Practical-Work
+uv sync                      # creates .venv with crewai 1.15.22 and the dev tools
+cp .env.example .env         # choose the model and the scenario
+uv run pre-commit install    # git hooks: ruff on every commit (once per clone)
 ```
 
-## Team workflow
+**Configuration** (`.env`, never committed):
 
-1. Every piece of work is an issue. Comment `request` on an issue to assign it to yourself.
-2. Branch from an up-to-date `main`: `git switch main && git pull && git switch -c feat/<name>`.
-3. Small commits. The pre-commit hooks lint and format automatically.
-4. Open a PR with `Closes #n`. CI (ruff + pytest + flow run) must be green before merging.
+| Variable | Purpose | Default |
+|---|---|---|
+| `MODEL` | Model in CrewAI `provider/model` format | `ollama/qwen3.5:4b` |
+| `API_BASE` | Endpoint of the model | `http://localhost:11434` |
+| `OPENAI_API_KEY` | Only for hosted or OpenAI-compatible models | empty |
+| `ATC_SCENARIO` | Scenario folder used by `crewai run` | `data/scenarios/sample_conflict` |
+| `ATC_OUTPUT` | Folder for the intermediate files and the report | `output` |
+| `VPN_USER` | URV user for `scripts/vpn.sh` | empty |
 
-`main` is protected: nobody pushes to it directly.
+**Check the installation**
 
-Checks to run before pushing:
+```bash
+uv run pytest -q             # no LLM needed
+uv run kickoff               # runs the flow on the default scenario
+```
+
+## Usage
+
+**Run the flow**
+
+```bash
+uv run crewai run                                          # default scenario
+ATC_SCENARIO=data/scenarios/sample_no_conflict uv run crewai run
+ATC_SCENARIO=data/scenarios/sample_conflict_2 ATC_OUTPUT=output/c2 uv run kickoff
+```
+
+The intermediate files and `report.md` are written to `ATC_OUTPUT`.
+
+**Plot the flow**
+
+```bash
+uv run crewai flow plot      # writes an interactive HTML diagram of the flow
+```
+
+**Use the detector from Python**
+
+```python
+from atc_flow.tools.conflict_detection import detect_conflicts_in_scenario
+
+result = detect_conflicts_in_scenario("data/scenarios/sample_conflict")
+for c in result.conflicts:
+    print(c.aircraft_1, c.aircraft_2, c.time_s, c.horizontal_distance_nm, c.vertical_distance_ft)
+# AC1 AC2 112.5 0.0 0.0
+```
+
+The same function is exposed to the agents as `ConflictDetectionTool` (`src/atc_flow/tools/conflict_tool.py`), with optional custom thresholds.
+
+**Observability.** To inspect what each agent decided, which tool it called and with which arguments, enable CrewAI traces with `uv run crewai traces enable`; the run prints a link to its trace. Traces may contain prompts and outputs: check them before sharing a link.
+
+## Inputs and outputs
+
+A scenario is a folder in `data/scenarios/`. All times are seconds from the start of the scenario.
+
+| File | Required | Content |
+|---|:---:|---|
+| `airspace.graphml` | ✅ | Directed graph. Nodes = waypoints (`latitude`, `longitude`); edges = airways (`distance_nm`). |
+| `aircraft.json` | ✅ | `[{"id": "AC1", "speed_kt": 480}, ...]`, with an optional `status` (`STS/HOSP`, `STS/MEDEVAC`, `7700`). |
+| `flight_plans.json` | ✅ | `[{"aircraft_id": "AC1", "route": ["A", "B"], "departure_time_s": 0, "cruise_altitude_ft": 30000}, ...]`. The first and last waypoints are the airports. |
+| `weather.json` | — | Open-Meteo snapshot, downloaded once: wind, geopotential height, CAPE and freezing level per grid point, hour and pressure level. |
+| `restricted_zones.json` | — | Restricted, military and danger areas: shape, flight-level band and active time windows. |
+| `airport_constraints.json` | — | Closures, ground stops, reduced capacity: airport node, movements affected and time window. |
+
+Missing optional files are read as empty lists, so the course scenarios work unchanged. Invalid flight plans (unknown aircraft, node or airway) are rejected with their reason and never repaired.
+
+**Included scenarios**
+
+| Scenario | Description | Expected result |
+|---|---|---|
+| `sample_no_conflict` | Opposite directions, 2000 ft apart | No conflict, straight to Reporting |
+| `sample_conflict` | Head-on on the same airway and level | 1 conflict at t = 112.5 s |
+| `sample_conflict_2` | Head-on, both aircraft fly the airway twice | 2 conflicts, at t = 112.5 s and t = 337.5 s |
+
+**Outputs** (in `ATC_OUTPUT`)
+
+| File | Written by |
+|---|---|
+| `01_data_management.json` | Data Management |
+| `01b_airspace_constraints.json` | Airspace Constraints |
+| `02_surveillance.json` | Surveillance & Conflict |
+| `03_tactical_resolution.json` | Tactical Resolution (only if there are conflicts) |
+| `04_safety_validation.json` | Safety Validation |
+| `report.md` | Reporting |
+
+## Testing and quality
 
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 ```
 
-Tests that need a real LLM are marked `@pytest.mark.llm` and skipped by default
-(`uv run pytest -m llm` to run them locally with Ollama).
+- **No test calls an LLM by default.** Tests that need one are marked `@pytest.mark.llm` and run only with `uv run pytest -m llm`.
+- **The detector is tested against the course notebook** on the three sample scenarios, and the flow is tested on every branch of the router.
+- **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs ruff, pytest and the flow on every scenario for each pull request and push to `main`, and uploads `output/` as an artefact.
+- **Pre-commit hooks** lint and format every commit.
 
-### Automation
+## Repository structure
+
+```
+.
+├── README.md
+├── pyproject.toml                  dependencies (crewai pinned to 1.15.22), ruff, pytest
+├── uv.lock
+├── .env.example                    model, scenario and output configuration
+├── src/atc_flow/
+│   ├── main.py                     the flow, its state and the routers
+│   ├── crews/                      one folder per crew: config/agents.yaml, config/tasks.yaml, <crew>.py
+│   └── tools/
+│       ├── conflict_detection.py   deterministic detector (no LLM), Pydantic models
+│       └── conflict_tool.py        CrewAI BaseTool wrapper of the detector
+├── data/scenarios/                 one folder per scenario
+├── tests/                          pytest suite (no LLM unless marked)
+├── scripts/
+│   ├── bootstrap_github.sh         labels, milestones, branch protection
+│   ├── setup_board.sh              issues and project board
+│   └── vpn.sh                      URV VPN, to reach the department LLM
+├── docs/
+│   ├── task1/                      Task 1 report (LaTeX) and outline
+│   ├── minutes/                    meeting agendas and minutes
+│   └── reference/                  original course notebook
+└── .github/                        CI, PR checks, bots, issue and PR templates
+```
+
+## Contributing
+
+1. **Every piece of work is an issue.** Comment `request` on an issue to assign it to yourself (`/unassign` to drop it).
+2. **Branch from an up-to-date `main`:** `git switch main && git pull && git switch -c feat/<short-name>`.
+3. **Small commits** in the imperative mood (`feat: add SeverityTool`). The pre-commit hooks lint and format.
+4. **Open a pull request** with `Closes #n`. It is merged when the CI is green and a teammate has reviewed it. `main` is protected: nobody pushes to it directly.
+
+Conventions:
+
+- CrewAI is pinned to **1.15.22**, the course version. Do not upgrade it without a team decision.
+- Agents never compute separations: they call `ConflictDetectionTool`.
+- Every crew reads its input from, and writes its output to, an intermediate file in `output/`.
+- Agents and tasks are defined in YAML; crew classes stay minimal.
+
+**Automation**
 
 | Bot | When | What it does |
 |---|---|---|
-| CI | Every PR and push to `main` | ruff, pytest, runs the flow on every scenario and uploads `output/` as an artefact. |
+| CI | Every PR and push to `main` | Ruff, pytest, a flow run on every scenario; uploads `output/`. |
 | PR checks | Every PR | Warns if no issue is linked; labels by folder and size (S/M/L). |
-| Stale reminder | Weekdays | Comments on PRs idle for 2 days (never closes). `wip` label or draft to skip. |
-| Daily digest | Weekdays 09:00 | Updates the "Team digest" issue with open PRs and the next milestone; pings only when something is stuck. |
+| Stale reminder | Weekdays | Comments on PRs idle for 2 days (never closes them). Label `wip` or draft to skip. |
+| Daily digest | Weekdays 09:00 | Updates the *Team digest* issue with open PRs and the next milestone. |
 | Self-assign | Issue comments | `request` assigns you, `/unassign` removes you. |
+
+Meeting agendas and minutes are kept in [`docs/minutes/`](docs/minutes/) and in the team forum of the Campus Virtual.
 
 ## Deliveries
 
-| Milestone | Deadline | Weight |
+| Milestone | Deadline | Weight | Content |
+|---|---|---:|---|
+| Task 1 - Design | 22/11/2026 | 15% | Report and 8-10 slides |
+| Task 2 - Flow skeleton | 16/12/2026 | 5% | Project ZIP and flow plot |
+| Final delivery | 10/01/2027 | 35% | Code ZIP, report and 10-12 slides |
+| Teamwork | continuous | 5% | Meeting minutes and Git usage |
+
+## Team
+
+| Member | GitHub | Role |
 |---|---|---|
-| Task 1 - Design (report + 8-10 slides) | 22/11/2026 | 15% |
-| Task 2 - Flow skeleton (ZIP + flow plot) | 16/12/2026 | 5% |
-| Final (code ZIP + report + 10-12 slides) | 10/01/2027 | 35% |
-| Teamwork (minutes + Git) | continuous | 5% |
+| Pol Marsol | [@polMarsol](https://github.com/polMarsol) | Coordinator |
+| David Fernández | [@davifergo](https://github.com/davifergo) | Secretary |
+| Arnau Martínez | [@arnaumartinezz](https://github.com/arnaumartinezz) | Slides editor |
+| Enric Ferrera | [@enricferrera](https://github.com/enricferrera) | |
+| Miguel Ruiz | [@MRH73](https://github.com/MRH73) | |
+| Samir Hamada | [@hsameer31](https://github.com/hsameer31) | |
+
+All members co-edit the reports.
+
+## References
+
+- Universitat Rovira i Virgili. *MAS Practical Work 2026-2027: ATC Conflict Detection and Resolution System.* Course assignment.
+- ICAO. *Doc 4444, Procedures for Air Navigation Services — Air Traffic Management (PANS-ATM)*, 2016.
+- ICAO. *Doc 9432, Manual of Radiotelephony*, 2007.
+- EUROCONTROL. *ERNIP Part 3: Airspace Management Handbook* (Flexible Use of Airspace), 2024.
+- SKYbrary Aviation Safety. Articles on Medium Term Conflict Detection, executive and planner controllers, weather avoidance, speed control and standard phraseology. [skybrary.aero](https://skybrary.aero)
+- N. Durand, J.-M. Alliot, O. Chansou. *Optimal Resolution of En Route Conflicts.* Air Traffic Control Quarterly 3(3), 1995. [doi:10.2514/atcq.3.3.139](https://doi.org/10.2514/atcq.3.3.139)
+- CrewAI documentation: agents, tasks, crews, flows and tools. [docs.crewai.com](https://docs.crewai.com)
+- Open-Meteo. *Weather Forecast API documentation.* [open-meteo.com](https://open-meteo.com/en/docs)
+- M. Wooldridge. *An Introduction to MultiAgent Systems*, 2nd ed. Wiley, 2009.
+
+The complete bibliography is in [`docs/task1/sections/references.bib`](docs/task1/sections/references.bib).
+
+## License and acknowledgements
+
+This repository is coursework for the IMAS course at URV. The conflict detection algorithm and the three sample scenarios are adapted from the course materials (`docs/reference/ConflictDetection.ipynb`). No open-source license has been chosen yet, so all rights remain with the authors.
+
+We thank the IMAS teaching staff for the assignment, the course notebook and the feedback on our design.
