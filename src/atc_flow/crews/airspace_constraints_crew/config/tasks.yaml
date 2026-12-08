@@ -1,0 +1,24 @@
+# Skeleton (issue #13). Full definitions: see the crew issue (#43-#48).
+
+collect_weather:
+  description: >
+    Load weather.json from {scenario_dir} and check its coverage against the trajectories in
+    {output_dir}/01_data_management.json.
+  expected_output: >
+    The weather snapshot and any coverage gaps.
+  agent: weather_data_collector
+
+analyse_weather_hazards:
+  description: >
+    Apply the hazard thresholds to the weather snapshot.
+  expected_output: >
+    Wind per flight level and the list of weather hazard zones.
+  agent: weather_hazard_analyst
+
+load_airspace_restrictions:
+  description: >
+    Load restricted_zones.json and airport_constraints.json from {scenario_dir}. Missing
+    files mean no restrictions.
+  expected_output: >
+    The list of airspace and airport constraint zones.
+  agent: airspace_manager

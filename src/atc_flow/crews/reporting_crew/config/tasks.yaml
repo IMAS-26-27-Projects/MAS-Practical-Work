@@ -1,0 +1,17 @@
+# Skeleton (issue #13). Full definitions: see the crew issue (#43-#48).
+
+write_radio_instructions:
+  description: >
+    Write the radio instruction of every approved manoeuvre in
+    {output_dir}/04_safety_validation.json.
+  expected_output: >
+    One standard radio instruction per approved manoeuvre.
+  agent: radio_communications_officer
+
+write_report:
+  description: >
+    Write the ATC report of the scenario {scenario_dir} from the intermediate files in
+    {output_dir} and the radio instructions.
+  expected_output: >
+    The ATC report in Markdown.
+  agent: report_officer
