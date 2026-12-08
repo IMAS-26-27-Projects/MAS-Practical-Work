@@ -19,13 +19,18 @@ from atc_flow.models import (
     AirspaceConstraintsOutput,
     CircleArea,
     ClassifiedConflict,
+    ConflictOptions,
     ConstraintZone,
     DataManagementOutput,
     LatLon,
     Manoeuvre,
+    ManoeuvreOption,
     NodeArea,
+    OptionsBrief,
     PolygonArea,
     SafetyValidationOutput,
+    SupervisorReview,
+    SupervisorReviews,
     SurveillanceOutput,
     TacticalOutput,
     TimeWindow,
@@ -84,6 +89,31 @@ CLIMB = Manoeuvre(
     modified_flight_plan=PLAN_AC2.model_copy(update={"cruise_altitude_ft": 32000}),
     rationale="Climb AC2 to FL320, due traffic.",
 )
+MEDEVAC = AircraftPriority(
+    aircraft_id="AC1", level="priority", may_be_moved=False, handling_rules=["Do not move AC1"]
+)
+STORM_CONFLICT = ClassifiedConflict.from_detection(
+    ZoneConflict(
+        aircraft_id="AC2", zone_id="WX1", entry_time_s=300, exit_time_s=420, segment=["B", "A"]
+    ),
+    nearby_zones=["WX1"],
+)
+CLIMB_INTO_STORM = CLIMB.model_copy(update={"conflict_id": STORM_CONFLICT.conflict_id})
+VALIDATION = SafetyValidationOutput(
+    iteration=1,
+    decisions=[
+        ValidationDecision(conflict_id="AC1-AC2@112.5", decision="approved", manoeuvre=CLIMB),
+        ValidationDecision(
+            conflict_id="AC2-WX1@300",
+            decision="rejected",
+            reason="Still inside storm zone WX1",
+            suggestion="Reroute via C",
+            manoeuvre=CLIMB_INTO_STORM,
+            remaining_conflicts=["AC2-WX1@300"],
+            conflict=STORM_CONFLICT,
+        ),
+    ],
+)
 
 EXAMPLES: list[BaseModel] = [
     DataManagementOutput(
@@ -134,36 +164,34 @@ EXAMPLES: list[BaseModel] = [
         ],
     ),
     SurveillanceOutput(
-        conflicts=[
-            ClassifiedConflict.from_detection(HEAD_ON),
-            ClassifiedConflict.from_detection(
-                ZoneConflict(
-                    aircraft_id="AC1",
-                    zone_id="WX1",
-                    entry_time_s=300,
-                    exit_time_s=420,
-                    segment=["A", "B"],
-                )
-            ),
-        ],
+        conflicts=[ClassifiedConflict.from_detection(HEAD_ON, [MEDEVAC]), STORM_CONFLICT],
         checked_aircraft=["AC1", "AC2"],
         lateral_threshold_nm=5,
         vertical_threshold_ft=1000,
     ),
     TacticalOutput(iteration=1, manoeuvres=[CLIMB]),
-    SafetyValidationOutput(
-        iteration=1,
-        decisions=[
-            ValidationDecision(conflict_id="AC1-AC2@112.5", decision="approved"),
-            ValidationDecision(
-                conflict_id="AC1-WX1@300",
-                decision="rejected",
-                reason="Enters storm zone WX1",
-                remaining_conflicts=["AC1-WX1@300"],
-                suggestion="Reroute via C",
-            ),
+    VALIDATION,
+    # Structured outputs of agents (not intermediate files).
+    OptionsBrief(
+        iteration=0,
+        conflicts=[
+            ConflictOptions(
+                conflict_id="AC1-AC2@112.5",
+                options=[
+                    ManoeuvreOption(
+                        option_id="AC1-AC2@112.5/1",
+                        aircraft_id="AC2",
+                        type="level_change",
+                        new_cruise_altitude_ft=32000,
+                        modified_flight_plan=CLIMB.modified_flight_plan,
+                        conflict_free=True,
+                    )
+                ],
+            )
         ],
+        clusters=[["AC1-AC2@112.5"]],
     ),
+    SupervisorReviews(reviews=[SupervisorReview(conflict_id="AC1-AC2@112.5", decision="approved")]),
 ]
 
 
@@ -195,9 +223,64 @@ def test_conflict_ids_are_stable():
 
 
 def test_safety_validation_helpers():
-    validation = EXAMPLES[-1]
-    assert not validation.all_approved
-    assert validation.rejected_conflict_ids == ["AC1-WX1@300"]
+    assert not VALIDATION.all_approved
+    assert VALIDATION.rejected_conflict_ids == ["AC2-WX1@300"]
+    assert VALIDATION.rejected_conflicts == [STORM_CONFLICT]
+
+
+def test_02_carries_the_context_of_01_and_01b():
+    """Issue #32: the first attempt of Tactical Resolution needs nothing but 02."""
+    conflict = ClassifiedConflict.from_detection(HEAD_ON, [MEDEVAC], nearby_zones=["WX1"])
+    assert conflict.priority_aircraft == ["AC1"]
+    assert conflict.movable_aircraft == ["AC2"]
+    assert conflict.handling_rules == {"AC1": ["Do not move AC1"]}
+    assert conflict.nearby_zones == ["WX1"]
+
+
+def test_aircraft_without_priority_entry_may_be_moved():
+    conflict = ClassifiedConflict.from_detection(HEAD_ON)
+    assert conflict.movable_aircraft == ["AC1", "AC2"]
+    assert conflict.priority_aircraft == []
+    assert conflict.handling_rules == {}
+
+
+def test_supervisor_only_writes_its_judgement():
+    """The LLM part of 04 has no numbers: they are merged by code (rule 3)."""
+    assert set(SupervisorReview.model_fields) == {"conflict_id", "decision", "reason", "suggestion"}
+
+
+def test_04_is_self_contained_for_a_retry():
+    """Issue #32: a retry of Tactical Resolution needs nothing but 04."""
+    rejected = SupervisorReview(
+        conflict_id=STORM_CONFLICT.conflict_id, decision="rejected", reason="Still in WX1"
+    )
+    decision = ValidationDecision.from_review(
+        rejected, CLIMB_INTO_STORM, ["AC2-WX1@300"], STORM_CONFLICT
+    )
+    assert decision.conflict == STORM_CONFLICT
+    assert decision.manoeuvre == CLIMB_INTO_STORM
+    approved = SupervisorReview(conflict_id="AC1-AC2@112.5", decision="approved")
+    assert ValidationDecision.from_review(approved, CLIMB, [], STORM_CONFLICT).conflict is None
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        {"conflict": None},  # rejected without the conflict to solve again
+        {"manoeuvre": CLIMB},  # manoeuvre of another conflict
+        {"conflict": ClassifiedConflict.from_detection(HEAD_ON)},  # context of another conflict
+    ],
+)
+def test_validation_decision_rejects_inconsistent_context(update):
+    rejected = VALIDATION.decisions[1]
+    with pytest.raises(ValidationError):
+        ValidationDecision(**(rejected.model_dump() | update))
+
+
+def test_options_are_checked_like_manoeuvres():
+    option = EXAMPLES[-2].conflicts[0].options[0]
+    with pytest.raises(ValidationError):
+        ManoeuvreOption(**(option.model_dump() | {"new_speed_kt": 470}))
 
 
 @pytest.mark.parametrize(
@@ -251,7 +334,7 @@ def test_classified_conflict_needs_exactly_one_detection():
 
 def test_rejection_needs_a_reason():
     with pytest.raises(ValidationError):
-        ValidationDecision(conflict_id="x", decision="rejected")
+        SupervisorReview(conflict_id="x", decision="rejected")
 
 
 def test_time_window_is_ordered():

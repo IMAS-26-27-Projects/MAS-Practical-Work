@@ -4,8 +4,9 @@ Detect every loss of separation (aircraft-aircraft and aircraft-zone) and priori
 conflicts.
 
 Reads ``01_data_management.json`` and ``01b_airspace_constraints.json``; writes
-``02_surveillance.json``. Agents and tasks are placeholders; the flow still uses a deterministic
-step.
+``02_surveillance.json``, the self-contained input of Tactical Resolution: code adds to each
+conflict the aircraft that may be moved, their handling rules and the nearby zones (issue #32).
+Agents and tasks are placeholders; the flow still uses a deterministic step.
 """
 
 from crewai import Agent, Crew, Process, Task

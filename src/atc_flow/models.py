@@ -11,6 +11,13 @@ own as long as it respects them.
 - ``03_tactical_resolution.json``: :class:`TacticalOutput` (Tactical Resolution)
 - ``04_safety_validation.json``: :class:`SafetyValidationOutput` (Safety Validation)
 
+Tactical Resolution never reads the raw files (issue #32). ``02`` is its self-contained input on
+the first attempt and ``04`` on a retry: code copies into them everything the Resolution
+Options Analyst needs (aircraft that may be moved, handling rules, nearby zones, the rejected
+manoeuvre and the reason). Agents only add their decisions (rule 3: numbers come from tools,
+decisions come from agents): the Conflict Analyst sets the type, severity and order of each
+conflict, and the ATC Supervisor writes a :class:`SupervisorReview` that code merges into ``04``.
+
 The field descriptions are read by the agents when these models are used as structured
 outputs, so they must stay short and precise. Units are always explicit in the field name:
 seconds from the start of the scenario (``_s``), feet (``_ft``), flight levels (``_fl``,
@@ -19,6 +26,7 @@ hundreds of feet), knots (``_kt``) and nautical miles (``_nm``).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Literal, TypeVar
 
@@ -286,10 +294,11 @@ def conflict_id_for(conflict: Conflict | ZoneConflict) -> str:
 
 
 class ClassifiedConflict(BaseModel):
-    """One conflict as found by the detector, plus the classification of the Conflict Analyst.
+    """One conflict with everything Tactical Resolution needs to solve it.
 
-    Exactly one of ``aircraft_conflict`` and ``zone_conflict`` is set. The numbers inside them
-    come from the detector and must not be changed.
+    Exactly one of ``aircraft_conflict`` and ``zone_conflict`` is set. Code fills every field
+    from the detector, ``01`` and ``01b``; the Conflict Analyst only sets ``conflict_type`` and
+    ``severity`` (and the order of the list). The numbers must not be changed.
     """
 
     conflict_id: str = Field(description="Stable id, see conflict_id_for()")
@@ -309,6 +318,18 @@ class ClassifiedConflict(BaseModel):
     priority_aircraft: list[str] = Field(
         default_factory=list, description="Aircraft involved with a priority or emergency level"
     )
+    movable_aircraft: list[str] = Field(
+        default_factory=list,
+        description="Aircraft involved that Tactical Resolution may move (FPO rules of 01)",
+    )
+    handling_rules: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="FPO handling rules of the aircraft involved, by aircraft id",
+    )
+    nearby_zones: list[str] = Field(
+        default_factory=list,
+        description="Ids of the constraint zones of 01b to keep in mind when solving it",
+    )
 
     @model_validator(mode="after")
     def _exactly_one(self) -> ClassifiedConflict:
@@ -323,23 +344,39 @@ class ClassifiedConflict(BaseModel):
         return [self.zone_conflict.aircraft_id]
 
     @classmethod
-    def from_detection(cls, conflict: Conflict | ZoneConflict) -> ClassifiedConflict:
-        """Wrap a detector result, not yet classified."""
+    def from_detection(
+        cls,
+        conflict: Conflict | ZoneConflict,
+        priorities: Sequence[AircraftPriority] = (),
+        nearby_zones: Sequence[str] = (),
+    ) -> ClassifiedConflict:
+        """Wrap a detector result with the context of ``01`` and ``01b``, not yet classified.
+
+        An aircraft without an entry in ``priorities`` is a normal flight that may be moved.
+        """
         if isinstance(conflict, Conflict):
-            return cls(
-                conflict_id=conflict_id_for(conflict),
-                aircraft_conflict=conflict,
-                time_to_conflict_s=conflict.time_s,
-            )
+            involved = [conflict.aircraft_1, conflict.aircraft_2]
+            detection = {"aircraft_conflict": conflict, "time_to_conflict_s": conflict.time_s}
+        else:
+            involved = [conflict.aircraft_id]
+            detection = {"zone_conflict": conflict, "time_to_conflict_s": conflict.entry_time_s}
+        by_id = {p.aircraft_id: p for p in priorities}
+        own = [by_id.get(a, AircraftPriority(aircraft_id=a)) for a in involved]
         return cls(
             conflict_id=conflict_id_for(conflict),
-            zone_conflict=conflict,
-            time_to_conflict_s=conflict.entry_time_s,
+            **detection,
+            priority_aircraft=[p.aircraft_id for p in own if p.level != "normal"],
+            movable_aircraft=[p.aircraft_id for p in own if p.may_be_moved],
+            handling_rules={p.aircraft_id: p.handling_rules for p in own if p.handling_rules},
+            nearby_zones=list(nearby_zones),
         )
 
 
 class SurveillanceOutput(BaseModel):
-    """Content of ``02_surveillance.json``: every conflict, sorted by priority."""
+    """Content of ``02_surveillance.json``: every conflict, sorted by priority.
+
+    Self-contained input of Tactical Resolution on the first attempt.
+    """
 
     conflicts: list[ClassifiedConflict] = Field(
         default_factory=list, description="Conflicts sorted by priority, most urgent first"
@@ -358,15 +395,14 @@ class SurveillanceOutput(BaseModel):
 # --------------------------------------------------------------------------- 03 tactical
 
 
-class Manoeuvre(BaseModel):
-    """One manoeuvre proposed by the Executive Controller to solve one conflict.
+class ManoeuvreChange(BaseModel):
+    """What a manoeuvre changes in the flight plan of one aircraft.
 
     Only the parameter of the chosen ``type`` is set: ``new_cruise_altitude_ft`` for
     level_change, ``new_speed_kt`` for speed_change, ``delay_s`` (and optionally ``hold_node``)
     for delay_or_hold, ``new_route`` for reroute.
     """
 
-    conflict_id: str = Field(description="Conflict this manoeuvre solves")
     aircraft_id: str = Field(description="Aircraft that is moved")
     type: ManoeuvreType = Field(description="level_change, speed_change, delay_or_hold, reroute")
     new_cruise_altitude_ft: float | None = Field(None, ge=0, description="level_change only")
@@ -377,10 +413,9 @@ class Manoeuvre(BaseModel):
     )
     new_route: list[str] | None = Field(None, min_length=2, description="reroute only")
     modified_flight_plan: FlightPlan = Field(description="Flight plan after the manoeuvre")
-    rationale: str = Field(description="One sentence: why this manoeuvre")
 
     @model_validator(mode="after")
-    def _parameters_match_type(self) -> Manoeuvre:
+    def _parameters_match_type(self) -> ManoeuvreChange:
         params = {
             "level_change": self.new_cruise_altitude_ft,
             "speed_change": self.new_speed_kt,
@@ -399,6 +434,50 @@ class Manoeuvre(BaseModel):
         return self
 
 
+class ManoeuvreOption(ManoeuvreChange):
+    """A candidate manoeuvre for one conflict, already simulated by the options tool."""
+
+    option_id: str = Field(description="Unique id of the option, e.g. AC1-AC2@112.5/1")
+    conflict_free: bool = Field(description="True if the detector finds no conflict after it")
+    remaining_conflicts: list[str] = Field(
+        default_factory=list, description="Conflict ids found by the detector after applying it"
+    )
+
+
+class ConflictOptions(BaseModel):
+    """Options brief of one conflict, prepared by the Resolution Options Analyst."""
+
+    conflict_id: str = Field(description="Conflict these options solve")
+    options: list[ManoeuvreOption] = Field(
+        description="Simulated candidates, conflict-free and smallest deviation first"
+    )
+    feedback: str | None = Field(
+        None, description="On a retry: why the last manoeuvre was rejected and what to try"
+    )
+    notes: str = Field("", description="One or two sentences for the Executive Controller")
+
+
+class OptionsBrief(BaseModel):
+    """Output of the Resolution Options Analyst, passed to the Executive Controller inside the
+    Tactical Resolution crew (it is not an intermediate file)."""
+
+    iteration: int = Field(0, ge=0, description="0 on the first attempt, +1 on each retry")
+    conflicts: list[ConflictOptions] = Field(
+        default_factory=list, description="One entry per conflict to solve, in priority order"
+    )
+    clusters: list[list[str]] = Field(
+        default_factory=list,
+        description="Independent groups of conflict ids (connected components)",
+    )
+
+
+class Manoeuvre(ManoeuvreChange):
+    """One manoeuvre chosen by the Executive Controller to solve one conflict."""
+
+    conflict_id: str = Field(description="Conflict this manoeuvre solves")
+    rationale: str = Field(description="One sentence: why this manoeuvre")
+
+
 class TacticalOutput(BaseModel):
     """Content of ``03_tactical_resolution.json``: one manoeuvre per conflict to solve."""
 
@@ -411,28 +490,78 @@ class TacticalOutput(BaseModel):
 # --------------------------------------------------------------------------- 04 validation
 
 
-class ValidationDecision(BaseModel):
-    """Decision of the ATC Supervisor on one manoeuvre, used by the Executive Controller on a
-    retry."""
+class SupervisorReview(BaseModel):
+    """Judgement of the ATC Supervisor on one manoeuvre.
+
+    It is the only part of ``04`` written by a language model; code adds the facts (see
+    :class:`ValidationDecision`).
+    """
 
     conflict_id: str = Field(description="Conflict whose manoeuvre is judged")
     decision: Decision = Field(description="approved or rejected")
     reason: str = Field("", description="Why; required when rejected")
-    remaining_conflicts: list[str] = Field(
-        default_factory=list,
-        description="Conflicts found by the detector after applying the manoeuvre",
-    )
     suggestion: str | None = Field(None, description="What to try instead, when rejected")
 
     @model_validator(mode="after")
-    def _rejection_has_reason(self) -> ValidationDecision:
+    def _rejection_has_reason(self) -> SupervisorReview:
         if self.decision == "rejected" and not self.reason.strip():
             raise ValueError("a rejected manoeuvre needs a reason")
         return self
 
 
+class SupervisorReviews(BaseModel):
+    """Structured output of the ATC Supervisor: one review per manoeuvre."""
+
+    reviews: list[SupervisorReview] = Field(
+        default_factory=list, description="One review per manoeuvre of 03"
+    )
+
+
+class ValidationDecision(SupervisorReview):
+    """One decision of ``04``: the supervisor's review plus the facts copied by code, so that a
+    retry of Tactical Resolution needs nothing but ``04``."""
+
+    manoeuvre: Manoeuvre = Field(description="Manoeuvre judged, copied from 03")
+    remaining_conflicts: list[str] = Field(
+        default_factory=list,
+        description="Conflicts found by the detector after applying the manoeuvre",
+    )
+    conflict: ClassifiedConflict | None = Field(
+        None, description="Rejected only: the conflict to solve again, copied from 02"
+    )
+
+    @model_validator(mode="after")
+    def _self_contained(self) -> ValidationDecision:
+        if self.manoeuvre.conflict_id != self.conflict_id:
+            raise ValueError("the manoeuvre solves another conflict")
+        if self.decision == "rejected" and self.conflict is None:
+            raise ValueError("a rejected decision must carry the conflict to solve again")
+        if self.conflict is not None and self.conflict.conflict_id != self.conflict_id:
+            raise ValueError("the conflict context belongs to another conflict")
+        return self
+
+    @classmethod
+    def from_review(
+        cls,
+        review: SupervisorReview,
+        manoeuvre: Manoeuvre,
+        remaining_conflicts: Sequence[str],
+        conflict: ClassifiedConflict,
+    ) -> ValidationDecision:
+        """Merge the supervisor's review with the facts; the context is kept only if rejected."""
+        return cls(
+            **review.model_dump(),
+            manoeuvre=manoeuvre,
+            remaining_conflicts=list(remaining_conflicts),
+            conflict=conflict if review.decision == "rejected" else None,
+        )
+
+
 class SafetyValidationOutput(BaseModel):
-    """Content of ``04_safety_validation.json``: one decision per manoeuvre."""
+    """Content of ``04_safety_validation.json``: one decision per manoeuvre.
+
+    Self-contained input of Tactical Resolution on a retry.
+    """
 
     iteration: int = Field(0, ge=0, description="Same iteration as the manoeuvres judged")
     decisions: list[ValidationDecision] = Field(
@@ -446,6 +575,11 @@ class SafetyValidationOutput(BaseModel):
     @property
     def rejected_conflict_ids(self) -> list[str]:
         return [d.conflict_id for d in self.decisions if d.decision == "rejected"]
+
+    @property
+    def rejected_conflicts(self) -> list[ClassifiedConflict]:
+        """Conflicts to solve again on a retry, with their context."""
+        return [d.conflict for d in self.decisions if d.conflict is not None]
 
 
 # --------------------------------------------------------------------------- file helpers

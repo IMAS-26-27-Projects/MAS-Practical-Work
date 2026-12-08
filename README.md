@@ -91,11 +91,13 @@ Each agent is inspired by a real role in air traffic management. All crews use a
 | **Data Management** | Flight Data Assistant, Trajectory Planner, Flight Priority Officer | Validate and normalise the inputs, build the 4D trajectories, mark priority flights (`STS/MEDEVAC`, `7700`, ...) | `ScenarioLoaderTool`, `TrajectoryTool`, `PriorityRulesTool` |
 | **Airspace Constraints \*** | Weather Data Collector, Weather Hazard Analyst, Airspace Manager | Turn weather, restricted zones and airport constraints into wind per level and *constraint zones* | `WeatherSnapshotTool`, `WeatherHazardTool`, `AirspaceRestrictionTool` |
 | **Surveillance & Conflict** | Radar Controller, Conflict Analyst | Detect every loss of separation and order the conflicts by severity | `ConflictDetectionTool`, `SeverityTool` |
-| **Tactical Resolution** | Resolution Options Analyst ([#32](../../issues/32)), Executive Controller | Prepare the simulated options for each conflict, then choose one manoeuvre per conflict | `ResolutionOptionsTool`, `ManoeuvreSimulatorTool` |
+| **Tactical Resolution** | Resolution Options Analyst, Executive Controller | Prepare the simulated options for each conflict, then choose one manoeuvre per conflict | `ResolutionOptionsTool`, `ManoeuvreSimulatorTool` |
 | **Safety Validation \*** | Verification Officer, ATC Supervisor | Re-run the detector on the modified plans; approve or reject with structured feedback | `ConflictDetectionTool`, `SeverityTool` |
 | **Reporting** | ATC Report Officer, Radio Communications Officer | Write the Markdown report and the standard radio instructions | `FileReadTool`, `PhraseologyTool` |
 
-**Change after Task 1.** Following the lecturer's feedback on the design presentation, the Tactical Resolution crew gets a second agent that preprocesses the incoming data, so the Executive Controller only chooses among options that a tool has already simulated. The same agent groups the conflicts into independent clusters, which is what a future parallel resolution per cluster would need. The decision is tracked in [#32](../../issues/32).
+**Change after Task 1.** Following the lecturer's feedback on the design presentation, the Tactical Resolution crew gets a second agent that preprocesses the incoming data, so the Executive Controller only chooses among options that a tool has already simulated. The same agent groups the conflicts into independent clusters, which is what a future parallel resolution per cluster would need ([#32](../../issues/32)).
+
+To keep the new agent's input small, Tactical Resolution never reads the raw files. **`02_surveillance.json` is its self-contained input on the first attempt**: code adds to each conflict the aircraft that may be moved, their handling rules and the nearby constraint zones. **`04_safety_validation.json` is its self-contained input on a retry**: code merges the supervisor's review with the rejected manoeuvre, the detector result and the conflict copied from `02`. The flow picks the file from the iteration counter, and the options tool reads `01`, `01b` and `03` from disk to simulate the candidates.
 
 ### Routers
 
@@ -115,10 +117,10 @@ The full design is documented in the Task 1 report. The code is being built in t
 | Deterministic conflict detector (aircraft-aircraft) and `ConflictDetectionTool` | ✅ Implemented and tested |
 | Flow with Router 1, running end to end without an LLM | ✅ Implemented and tested |
 | CI: lint, tests and a flow run on every scenario | ✅ Running |
-| Pydantic models of the intermediate files | 🔄 Task 2 · [#30](../../issues/30) |
-| Skeletons of the six crews | 🔄 Task 2 · [#13](../../issues/13) |
+| Pydantic models of the intermediate files | ✅ Task 2 · [#30](../../issues/30) |
+| Skeletons of the six crews | ✅ Task 2 · [#13](../../issues/13) |
 | Complete flow: six crews, Router 2, retry loop | 🔄 Task 2 · [#31](../../issues/31) |
-| Second Tactical Resolution agent | 🔄 Task 2 · [#32](../../issues/32) |
+| Second Tactical Resolution agent, self-contained `02` and `04` | ✅ Task 2 · [#32](../../issues/32) |
 | Flow plot and Task 2 ZIP | 🔄 Task 2 · [#15](../../issues/15) |
 | Optional inputs, Open-Meteo snapshot script, own scenarios | ⏳ Final · [#33](../../issues/33), [#34](../../issues/34) |
 | Custom tools (zones, severity, simulator, phraseology, ...) | ⏳ Final · [#36](../../issues/36)–[#42](../../issues/42) |
@@ -252,6 +254,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 ├── .env.example                    model, scenario and output configuration
 ├── src/atc_flow/
 │   ├── main.py                     the flow, its state and the routers
+│   ├── models.py                   Pydantic models of the intermediate file (the contract)
 │   ├── crews/                      one folder per crew: config/agents.yaml, config/tasks.yaml, <crew>.py
 │   └── tools/
 │       ├── conflict_detection.py   deterministic detector (no LLM), Pydantic models
@@ -264,6 +267,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 │   └── vpn.sh                      URV VPN, to reach the department LLM
 ├── docs/
 │   ├── task1/                      Task 1 report (LaTeX) and outline
+│   ├── task3/                      final report (LaTeX), updated from the Task 1 report
 │   ├── minutes/                    meeting agendas and minutes
 │   └── reference/                  original course notebook
 └── .github/                        CI, PR checks, bots, issue and PR templates

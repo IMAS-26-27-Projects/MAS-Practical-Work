@@ -13,11 +13,12 @@ from atc_flow.crews.reporting_crew import ReportingCrew
 from atc_flow.crews.safety_validation_crew import SafetyValidationCrew
 from atc_flow.crews.surveillance_crew import SurveillanceCrew
 from atc_flow.crews.tactical_resolution_crew import TacticalResolutionCrew
+from atc_flow.models import OptionsBrief, SupervisorReviews, TacticalOutput
 
 CREWS_DIR = Path(__file__).resolve().parents[1] / "src" / "atc_flow" / "crews"
 
-# Inputs that the flow passes to every crew kickoff.
-CREW_INPUTS = {"scenario_dir", "output_dir"}
+# Inputs that the flow passes to the crew kickoffs (conflicts_file: Tactical Resolution only).
+CREW_INPUTS = {"scenario_dir", "output_dir", "conflicts_file"}
 
 # crew class, folder, agent roles (Task 1 report, Table "Agents..."), number of tasks
 CREWS = [
@@ -78,3 +79,17 @@ def test_detection_agents_use_the_detector(crew_cls):
     """Rule 2 of the design: separations always come from ConflictDetectionTool."""
     tools = {t.name for a in crew_cls().crew().agents for t in a.tools}
     assert "conflict_detection" in tools
+
+
+def test_tactical_resolution_passes_the_brief_to_the_controller():
+    """Issue #32: ROA builds the options brief, EC chooses from it."""
+    brief, choose = TacticalResolutionCrew().crew().tasks
+    assert brief.output_pydantic is OptionsBrief
+    assert choose.context == [brief]
+    assert choose.output_pydantic is TacticalOutput
+
+
+def test_supervisor_outputs_only_its_reviews():
+    """Issue #32: code, not the LLM, merges the reviews with the facts into 04."""
+    review = SafetyValidationCrew().crew().tasks[-1]
+    assert review.output_pydantic is SupervisorReviews
