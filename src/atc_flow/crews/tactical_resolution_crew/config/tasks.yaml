@@ -4,19 +4,20 @@
 
 build_options_brief:
   description: >
-    Read the conflicts to solve from {conflicts_file}. Call the options tool for each conflict
-    and build the options brief, adding the supervisor feedback when there is one.
+    Read the conflicts to solve from {conflicts_file}. Call the options tool, and for each
+    conflict shortlist the ids of the options worth considering, add the supervisor feedback
+    when there is one, and describe each shortlisted option in one line.
   expected_output: >
-    One entry per conflict with the simulated candidate manoeuvres, best first, and the
-    independent clusters of conflicts.
+    One entry per conflict with the shortlisted option ids, best first, the feedback and a
+    one-line note per option. Refer to options only by their id.
   agent: resolution_options_analyst
 
 choose_manoeuvres:
   description: >
-    Choose one manoeuvre per conflict from the options brief. Copy the values of the chosen
-    option unchanged.
+    Choose one option per conflict from the options brief.
   expected_output: >
-    One manoeuvre per conflict with its parameters and a one-sentence rationale.
+    One choice per conflict: the conflict id, the id of the chosen option and a one-sentence
+    rationale.
   agent: executive_controller
   context:
     - build_options_brief

@@ -5,7 +5,9 @@ options so that the Executive Controller only decides (lecturer feedback, issue 
 
 Reads only ``02_surveillance.json`` on the first attempt and ``04_safety_validation.json`` on a
 retry (both self-contained, chosen by the flow); the options tool reads ``01``, ``01b`` and
-``03`` itself. Writes ``03_tactical_resolution.json``. Agents and tasks are placeholders; the
+``03`` itself. The Executive Controller outputs only the id of the chosen option per conflict;
+code builds the manoeuvres from the tool output (``Manoeuvre.from_choice``) and writes
+``03_tactical_resolution.json``. Agents and tasks are placeholders; the
 flow still uses a deterministic step.
 """
 
@@ -13,7 +15,7 @@ from crewai import Agent, Crew, Process, Task
 from crewai.agents.agent_builder.base_agent import BaseAgent
 from crewai.project import CrewBase, agent, crew, task
 
-from atc_flow.models import OptionsBrief, TacticalOutput
+from atc_flow.models import ManoeuvreChoices, OptionsBrief
 
 
 @CrewBase
@@ -49,7 +51,7 @@ class TacticalResolutionCrew:
     def choose_manoeuvres(self) -> Task:
         return Task(
             config=self.tasks_config["choose_manoeuvres"],  # type: ignore[index]
-            output_pydantic=TacticalOutput,
+            output_pydantic=ManoeuvreChoices,
         )
 
     @crew

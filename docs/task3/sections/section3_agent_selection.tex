@@ -126,7 +126,8 @@ and work, and suggested two options: (1) more agents working in parallel on dist
 the graph, or (2) agents that preprocess the data for the current one. We chose option~(2)
 and added the Resolution Options Analyst (ROA). For each conflict, ROA calls a tool that
 simulates the allowed manoeuvres of the aircraft that may be moved and gives the Executive
-Controller (EC) a short brief, so EC only chooses and justifies. Option~(1) does not pay off
+Controller (EC) a short brief that refers to each option by its identifier, so EC only
+chooses one and justifies it. Option~(1) does not pay off
 with the two to five aircraft of our scenarios, but the same tool already groups the
 conflicts into independent clusters, which is what option~(1) would need later.
 
@@ -136,11 +137,14 @@ reason Tactical Resolution never reads the raw files. On the first attempt its o
 moved, their handling rules (from \fname{01}) and the nearby constraint zones (from
 \fname{01b}). On a retry its only input is \fname{04_safety_validation.json}, which carries
 each rejected conflict with its context copied from \fname{02}, the rejected manoeuvre, the
-remaining conflicts found by the detector and the feedback of the ATC Supervisor (SUP). The
+conflicts that remain after it (with their context, also the new ones that are not in
+\fname{02}) and the feedback of the ATC Supervisor (SUP). The
 Flow chooses the file from its iteration counter, so no language model decides it. Following
 rule~3, the agents only add their decisions to these files: the Conflict Analyst (CA) sets
-the type, severity and order of each conflict, and SUP writes only its decision, reason and
-suggestion, which code merges with the facts. A language model never copies the numbers.
+the type, severity and order of each conflict; EC returns only the identifier of the chosen
+option, and code builds the manoeuvre from the output of the tool; and SUP writes only its
+decision, reason and suggestion, which code merges with the facts. A language model never
+copies the numbers.
 
 \textbf{Rejected ideas and future work.} We rejected downloading live weather data during
 the execution: every run would give different results, it would be hard to test, and the
@@ -430,13 +434,15 @@ Four tools deserve a short comment:
         final proposal independently.
   \item \fname{ResolutionOptionsTool} lists the allowed manoeuvres of each aircraft that may
         be moved, simulates them with \fname{ManoeuvreSimulatorTool} and ranks them
-        (conflict-free first, smallest change first). It reads \fname{01}, \fname{01b} and
-        the manoeuvres already approved in \fname{03} from disk, so on a retry the candidates
-        are tested against the updated plans and ROA never reads those files itself.
+        (conflict-free first, smallest change first). It also groups the conflicts into
+        independent clusters. It reads \fname{01}, \fname{01b} and the manoeuvres already
+        approved in \fname{03} from disk (on a retry, \fname{03} keeps the approved
+        manoeuvres and adds the new ones), so the candidates are tested against the updated
+        plans and ROA never reads those files itself.
   \item The feedback of SUP is a Pydantic model with the conflict identifier, the decision,
         the reason (for example, ``new conflict with AC3 at 340~s'' or ``enters storm zone
-        Z2'') and a suggestion. Code adds the rejected manoeuvre, the remaining conflicts and
-        the conflict copied from \fname{02}, so that on a retry \fname{04} is all ROA needs.
+        Z2'') and a suggestion. Code adds the rejected manoeuvre, the remaining conflicts
+        with their context and the conflict copied from \fname{02}, so that on a retry \fname{04} is all ROA needs.
   \item \fname{PhraseologyTool} fills fixed templates based on standard phraseology,
         because non-standard phraseology often contributes to incidents
         \cite{skybrary_phraseology}. The agent only chooses the template and the reason, for

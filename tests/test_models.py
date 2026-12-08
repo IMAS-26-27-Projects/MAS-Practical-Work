@@ -19,15 +19,19 @@ from atc_flow.models import (
     AirspaceConstraintsOutput,
     CircleArea,
     ClassifiedConflict,
+    ConflictBrief,
     ConflictOptions,
     ConstraintZone,
     DataManagementOutput,
     LatLon,
     Manoeuvre,
+    ManoeuvreChoice,
+    ManoeuvreChoices,
     ManoeuvreOption,
     NodeArea,
     OptionsBrief,
     PolygonArea,
+    ResolutionOptions,
     SafetyValidationOutput,
     SupervisorReview,
     SupervisorReviews,
@@ -109,10 +113,34 @@ VALIDATION = SafetyValidationOutput(
             reason="Still inside storm zone WX1",
             suggestion="Reroute via C",
             manoeuvre=CLIMB_INTO_STORM,
-            remaining_conflicts=["AC2-WX1@300"],
+            remaining_conflicts=[STORM_CONFLICT],
             conflict=STORM_CONFLICT,
         ),
     ],
+)
+CLIMB_OPTION = ManoeuvreOption(
+    option_id="AC1-AC2@112.5/1",
+    aircraft_id="AC2",
+    type="level_change",
+    new_cruise_altitude_ft=32000,
+    modified_flight_plan=CLIMB.modified_flight_plan,
+    conflict_free=True,
+)
+OPTIONS = ResolutionOptions(
+    conflicts=[ConflictOptions(conflict_id="AC1-AC2@112.5", options=[CLIMB_OPTION])],
+    clusters=[["AC1-AC2@112.5"]],
+)
+BRIEF = OptionsBrief(
+    conflicts=[
+        ConflictBrief(
+            conflict_id="AC1-AC2@112.5",
+            shortlisted_option_ids=["AC1-AC2@112.5/1"],
+            notes="/1: AC2 climbs to FL320, conflict-free.",
+        )
+    ]
+)
+CHOICE = ManoeuvreChoice(
+    conflict_id="AC1-AC2@112.5", option_id="AC1-AC2@112.5/1", rationale="Smallest change."
 )
 
 EXAMPLES: list[BaseModel] = [
@@ -171,26 +199,10 @@ EXAMPLES: list[BaseModel] = [
     ),
     TacticalOutput(iteration=1, manoeuvres=[CLIMB]),
     VALIDATION,
-    # Structured outputs of agents (not intermediate files).
-    OptionsBrief(
-        iteration=0,
-        conflicts=[
-            ConflictOptions(
-                conflict_id="AC1-AC2@112.5",
-                options=[
-                    ManoeuvreOption(
-                        option_id="AC1-AC2@112.5/1",
-                        aircraft_id="AC2",
-                        type="level_change",
-                        new_cruise_altitude_ft=32000,
-                        modified_flight_plan=CLIMB.modified_flight_plan,
-                        conflict_free=True,
-                    )
-                ],
-            )
-        ],
-        clusters=[["AC1-AC2@112.5"]],
-    ),
+    # Outputs of the options tool and of the agents (not intermediate files).
+    OPTIONS,
+    BRIEF,
+    ManoeuvreChoices(choices=[CHOICE]),
     SupervisorReviews(reviews=[SupervisorReview(conflict_id="AC1-AC2@112.5", decision="approved")]),
 ]
 
@@ -254,11 +266,15 @@ def test_04_is_self_contained_for_a_retry():
     rejected = SupervisorReview(
         conflict_id=STORM_CONFLICT.conflict_id, decision="rejected", reason="Still in WX1"
     )
+    new_conflict = ClassifiedConflict.from_detection(
+        HEAD_ON.model_copy(update={"aircraft_2": "AC3"}), [MEDEVAC]
+    )  # created by the manoeuvre, not in 02
     decision = ValidationDecision.from_review(
-        rejected, CLIMB_INTO_STORM, ["AC2-WX1@300"], STORM_CONFLICT
+        rejected, CLIMB_INTO_STORM, [STORM_CONFLICT, new_conflict], STORM_CONFLICT
     )
     assert decision.conflict == STORM_CONFLICT
     assert decision.manoeuvre == CLIMB_INTO_STORM
+    assert decision.remaining_conflicts[1].movable_aircraft == ["AC3"]
     approved = SupervisorReview(conflict_id="AC1-AC2@112.5", decision="approved")
     assert ValidationDecision.from_review(approved, CLIMB, [], STORM_CONFLICT).conflict is None
 
@@ -278,9 +294,38 @@ def test_validation_decision_rejects_inconsistent_context(update):
 
 
 def test_options_are_checked_like_manoeuvres():
-    option = EXAMPLES[-2].conflicts[0].options[0]
     with pytest.raises(ValidationError):
-        ManoeuvreOption(**(option.model_dump() | {"new_speed_kt": 470}))
+        ManoeuvreOption(**(CLIMB_OPTION.model_dump() | {"new_speed_kt": 470}))
+
+
+def test_agents_of_tactical_resolution_write_no_numbers():
+    """Review of #32: the options come only from the tool; agents refer to them by id."""
+    assert set(ManoeuvreChoice.model_fields) == {"conflict_id", "option_id", "rationale"}
+    assert set(ConflictBrief.model_fields) == {
+        "conflict_id",
+        "shortlisted_option_ids",
+        "feedback",
+        "notes",
+    }
+
+
+def test_code_builds_the_manoeuvre_from_the_chosen_option():
+    manoeuvre = Manoeuvre.from_choice(CHOICE, OPTIONS)
+    assert manoeuvre.modified_flight_plan == CLIMB_OPTION.modified_flight_plan
+    assert manoeuvre.new_cruise_altitude_ft == 32000
+    assert (manoeuvre.option_id, manoeuvre.rationale) == (CHOICE.option_id, CHOICE.rationale)
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        {"option_id": "AC1-AC2@112.5/9"},  # the tool did not produce it
+        {"conflict_id": "AC1-AC2@337.5"},  # option of another conflict
+    ],
+)
+def test_choice_of_an_unknown_option_is_refused(update):
+    with pytest.raises(ValueError):
+        Manoeuvre.from_choice(CHOICE.model_copy(update=update), OPTIONS)
 
 
 @pytest.mark.parametrize(

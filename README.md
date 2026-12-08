@@ -95,9 +95,9 @@ Each agent is inspired by a real role in air traffic management. All crews use a
 | **Safety Validation \*** | Verification Officer, ATC Supervisor | Re-run the detector on the modified plans; approve or reject with structured feedback | `ConflictDetectionTool`, `SeverityTool` |
 | **Reporting** | ATC Report Officer, Radio Communications Officer | Write the Markdown report and the standard radio instructions | `FileReadTool`, `PhraseologyTool` |
 
-**Change after Task 1.** Following the lecturer's feedback on the design presentation, the Tactical Resolution crew gets a second agent that preprocesses the incoming data, so the Executive Controller only chooses among options that a tool has already simulated. The same agent groups the conflicts into independent clusters, which is what a future parallel resolution per cluster would need ([#32](../../issues/32)).
+**Change after Task 1.** Following the lecturer's feedback on the design presentation, the Tactical Resolution crew gets a second agent that preprocesses the incoming data, so the Executive Controller only chooses among options that a tool has already simulated. Its tool also groups the conflicts into independent clusters, which is what a future parallel resolution per cluster would need ([#32](../../issues/32)).
 
-To keep the new agent's input small, Tactical Resolution never reads the raw files. **`02_surveillance.json` is its self-contained input on the first attempt**: code adds to each conflict the aircraft that may be moved, their handling rules and the nearby constraint zones. **`04_safety_validation.json` is its self-contained input on a retry**: code merges the supervisor's review with the rejected manoeuvre, the detector result and the conflict copied from `02`. The flow picks the file from the iteration counter, and the options tool reads `01`, `01b` and `03` from disk to simulate the candidates.
+To keep the new agent's input small, Tactical Resolution never reads the raw files. **`02_surveillance.json` is its self-contained input on the first attempt**: code adds to each conflict the aircraft that may be moved, their handling rules and the nearby constraint zones (these arrive with [#40](../../issues/40), when `01b` has zones). **`04_safety_validation.json` is its self-contained input on a retry**: code merges the supervisor's review with the rejected manoeuvre, the conflicts that remain after it (with their context, also new ones) and the conflict copied from `02`. The flow picks the file from the iteration counter, and the options tool reads `01`, `01b` and `03` from disk to simulate the candidates. No agent copies numbers: the options and the clusters come from the tool, the Executive Controller only returns the id of the chosen option, and code builds the manoeuvre.
 
 ### Routers
 
@@ -254,7 +254,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 ├── .env.example                    model, scenario and output configuration
 ├── src/atc_flow/
 │   ├── main.py                     the flow, its state and the routers
-│   ├── models.py                   Pydantic models of the intermediate file (the contract)
+│   ├── models.py                   Pydantic models of the intermediate files (the contract)
 │   ├── crews/                      one folder per crew: config/agents.yaml, config/tasks.yaml, <crew>.py
 │   └── tools/
 │       ├── conflict_detection.py   deterministic detector (no LLM), Pydantic models

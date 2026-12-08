@@ -13,7 +13,7 @@ from atc_flow.crews.reporting_crew import ReportingCrew
 from atc_flow.crews.safety_validation_crew import SafetyValidationCrew
 from atc_flow.crews.surveillance_crew import SurveillanceCrew
 from atc_flow.crews.tactical_resolution_crew import TacticalResolutionCrew
-from atc_flow.models import OptionsBrief, SupervisorReviews, TacticalOutput
+from atc_flow.models import ManoeuvreChoices, OptionsBrief, SupervisorReviews
 
 CREWS_DIR = Path(__file__).resolve().parents[1] / "src" / "atc_flow" / "crews"
 
@@ -82,11 +82,11 @@ def test_detection_agents_use_the_detector(crew_cls):
 
 
 def test_tactical_resolution_passes_the_brief_to_the_controller():
-    """Issue #32: ROA builds the options brief, EC chooses from it."""
+    """Issue #32: ROA builds the options brief, EC chooses an option by id."""
     brief, choose = TacticalResolutionCrew().crew().tasks
     assert brief.output_pydantic is OptionsBrief
     assert choose.context == [brief]
-    assert choose.output_pydantic is TacticalOutput
+    assert choose.output_pydantic is ManoeuvreChoices
 
 
 def test_supervisor_outputs_only_its_reviews():

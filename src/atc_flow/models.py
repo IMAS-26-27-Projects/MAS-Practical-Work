@@ -16,7 +16,10 @@ the first attempt and ``04`` on a retry: code copies into them everything the Re
 Options Analyst needs (aircraft that may be moved, handling rules, nearby zones, the rejected
 manoeuvre and the reason). Agents only add their decisions (rule 3: numbers come from tools,
 decisions come from agents): the Conflict Analyst sets the type, severity and order of each
-conflict, and the ATC Supervisor writes a :class:`SupervisorReview` that code merges into ``04``.
+conflict, the Executive Controller chooses an option of ``ResolutionOptionsTool`` by id
+(:class:`ManoeuvreChoice`, turned into a :class:`Manoeuvre` by code), and the ATC Supervisor
+writes a :class:`SupervisorReview` that code merges into ``04``. No language model copies a
+number.
 
 The field descriptions are read by the agents when these models are used as structured
 outputs, so they must stay short and precise. Units are always explicit in the field name:
@@ -326,6 +329,7 @@ class ClassifiedConflict(BaseModel):
         default_factory=dict,
         description="FPO handling rules of the aircraft involved, by aircraft id",
     )
+    # TODO(#40): filled from the zones of 01b; empty until then (there is no 01b step yet).
     nearby_zones: list[str] = Field(
         default_factory=list,
         description="Ids of the constraint zones of 01b to keep in mind when solving it",
@@ -435,7 +439,10 @@ class ManoeuvreChange(BaseModel):
 
 
 class ManoeuvreOption(ManoeuvreChange):
-    """A candidate manoeuvre for one conflict, already simulated by the options tool."""
+    """A candidate manoeuvre for one conflict, built and simulated by ``ResolutionOptionsTool``.
+
+    Only the tool writes options; agents refer to them by ``option_id``.
+    """
 
     option_id: str = Field(description="Unique id of the option, e.g. AC1-AC2@112.5/1")
     conflict_free: bool = Field(description="True if the detector finds no conflict after it")
@@ -445,16 +452,48 @@ class ManoeuvreOption(ManoeuvreChange):
 
 
 class ConflictOptions(BaseModel):
-    """Options brief of one conflict, prepared by the Resolution Options Analyst."""
+    """Simulated options of one conflict, as returned by ``ResolutionOptionsTool``."""
 
     conflict_id: str = Field(description="Conflict these options solve")
     options: list[ManoeuvreOption] = Field(
         description="Simulated candidates, conflict-free and smallest deviation first"
     )
+
+
+class ResolutionOptions(BaseModel):
+    """Output of ``ResolutionOptionsTool``: the options of every conflict and the independent
+    clusters. Deterministic, so code can resolve the option chosen by the Executive Controller."""
+
+    conflicts: list[ConflictOptions] = Field(
+        default_factory=list, description="Options per conflict to solve, in priority order"
+    )
+    clusters: list[list[str]] = Field(
+        default_factory=list,
+        description="Independent groups of conflict ids (connected components)",
+    )
+
+    def option(self, conflict_id: str, option_id: str) -> ManoeuvreOption:
+        """The option ``option_id`` of ``conflict_id``; raises if the tool did not produce it."""
+        for entry in self.conflicts:
+            if entry.conflict_id == conflict_id:
+                for option in entry.options:
+                    if option.option_id == option_id:
+                        return option
+        raise ValueError(f"{option_id!r} is not an option of conflict {conflict_id!r}")
+
+
+class ConflictBrief(BaseModel):
+    """What the Resolution Options Analyst tells the Executive Controller about one conflict.
+    Options are referred to by id; their values stay in the tool output."""
+
+    conflict_id: str = Field(description="Conflict this brief is about")
+    shortlisted_option_ids: list[str] = Field(
+        description="Ids of the options worth considering, best first"
+    )
     feedback: str | None = Field(
         None, description="On a retry: why the last manoeuvre was rejected and what to try"
     )
-    notes: str = Field("", description="One or two sentences for the Executive Controller")
+    notes: str = Field("", description="One line per shortlisted option for the controller")
 
 
 class OptionsBrief(BaseModel):
@@ -462,20 +501,47 @@ class OptionsBrief(BaseModel):
     Tactical Resolution crew (it is not an intermediate file)."""
 
     iteration: int = Field(0, ge=0, description="0 on the first attempt, +1 on each retry")
-    conflicts: list[ConflictOptions] = Field(
+    conflicts: list[ConflictBrief] = Field(
         default_factory=list, description="One entry per conflict to solve, in priority order"
     )
-    clusters: list[list[str]] = Field(
-        default_factory=list,
-        description="Independent groups of conflict ids (connected components)",
+
+
+class ManoeuvreChoice(BaseModel):
+    """Decision of the Executive Controller on one conflict: an option of the tool, by id."""
+
+    conflict_id: str = Field(description="Conflict to solve")
+    option_id: str = Field(description="Id of the chosen option, from the options brief")
+    rationale: str = Field(description="One sentence: why this option")
+
+
+class ManoeuvreChoices(BaseModel):
+    """Structured output of the Executive Controller: one choice per conflict."""
+
+    choices: list[ManoeuvreChoice] = Field(
+        default_factory=list, description="One choice per conflict of the brief"
     )
 
 
 class Manoeuvre(ManoeuvreChange):
-    """One manoeuvre chosen by the Executive Controller to solve one conflict."""
+    """One manoeuvre to solve one conflict, built by code from the option chosen by the
+    Executive Controller (:meth:`from_choice`)."""
 
     conflict_id: str = Field(description="Conflict this manoeuvre solves")
+    option_id: str | None = Field(
+        None, description="Option of the tool it comes from; None for the flow placeholder"
+    )
     rationale: str = Field(description="One sentence: why this manoeuvre")
+
+    @classmethod
+    def from_choice(cls, choice: ManoeuvreChoice, options: ResolutionOptions) -> Manoeuvre:
+        """Copy the values of the chosen option from the tool output (never from an LLM)."""
+        option = options.option(choice.conflict_id, choice.option_id)
+        return cls(
+            **option.model_dump(include=set(ManoeuvreChange.model_fields)),
+            conflict_id=choice.conflict_id,
+            option_id=choice.option_id,
+            rationale=choice.rationale,
+        )
 
 
 class TacticalOutput(BaseModel):
@@ -522,9 +588,10 @@ class ValidationDecision(SupervisorReview):
     retry of Tactical Resolution needs nothing but ``04``."""
 
     manoeuvre: Manoeuvre = Field(description="Manoeuvre judged, copied from 03")
-    remaining_conflicts: list[str] = Field(
+    remaining_conflicts: list[ClassifiedConflict] = Field(
         default_factory=list,
-        description="Conflicts found by the detector after applying the manoeuvre",
+        description="Conflicts found by the detector after applying the manoeuvre, with their "
+        "context (built by code as in 02), including new ones that are not in 02",
     )
     conflict: ClassifiedConflict | None = Field(
         None, description="Rejected only: the conflict to solve again, copied from 02"
@@ -545,7 +612,7 @@ class ValidationDecision(SupervisorReview):
         cls,
         review: SupervisorReview,
         manoeuvre: Manoeuvre,
-        remaining_conflicts: Sequence[str],
+        remaining_conflicts: Sequence[ClassifiedConflict],
         conflict: ClassifiedConflict,
     ) -> ValidationDecision:
         """Merge the supervisor's review with the facts; the context is kept only if rejected."""
