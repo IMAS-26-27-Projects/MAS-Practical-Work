@@ -1,0 +1,16 @@
+# Skeleton (issue #13). Full definitions: see the crew issue (#43-#48).
+
+build_options_brief:
+  description: >
+    Read {output_dir}/02_surveillance.json and build the options brief of every conflict to
+    solve.
+  expected_output: >
+    One brief per conflict with the movable aircraft and the simulated candidate manoeuvres.
+  agent: resolution_options_analyst
+
+choose_manoeuvres:
+  description: >
+    Choose one manoeuvre per conflict from the options brief.
+  expected_output: >
+    One manoeuvre per conflict with its parameters and a one-sentence rationale.
+  agent: executive_controller

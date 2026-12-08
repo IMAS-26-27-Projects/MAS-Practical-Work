@@ -1,0 +1,17 @@
+# Skeleton (issue #13). Full definitions: see the crew issue (#43-#48).
+
+verify_manoeuvres:
+  description: >
+    Apply the manoeuvres of {output_dir}/03_tactical_resolution.json and run the conflict
+    detection tool on the result.
+  expected_output: >
+    The remaining conflicts for each manoeuvre, as reported by the tool.
+  agent: verification_officer
+
+review_manoeuvres:
+  description: >
+    Decide on every manoeuvre from the verification result.
+  expected_output: >
+    One decision per manoeuvre: approved or rejected, with the reason and a suggestion when
+    rejected.
+  agent: atc_supervisor

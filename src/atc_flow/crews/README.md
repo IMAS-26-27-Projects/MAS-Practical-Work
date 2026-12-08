@@ -1,22 +1,39 @@
 # Crews
 
-One folder per crew, created with the CrewAI layout once the design (Task 1) is agreed:
+One folder per crew, with the CrewAI layout:
 
 ```
 crews/<crew_name>/
+├── __init__.py          # exports the crew class
 ├── config/
-│   ├── agents.yaml
-│   └── tasks.yaml
-└── <crew_name>.py
+│   ├── agents.yaml      # role, goal, backstory per agent
+│   └── tasks.yaml       # description, expected_output, agent per task
+└── <crew_name>.py       # @CrewBase class: one @agent / @task per YAML key, and @crew
 ```
 
-Mandatory crews (assignment): `data_management_crew`, `surveillance_crew`,
-`tactical_resolution_crew`, `reporting_crew`. Extra crews are allowed.
+| Folder | Class | Agents | Writes |
+|---|---|---|---|
+| `data_management_crew` | `DataManagementCrew` | Flight Data Assistant, Trajectory Planner, Flight Priority Officer | `01_data_management.json` |
+| `airspace_constraints_crew` * | `AirspaceConstraintsCrew` | Weather Data Collector, Weather Hazard Analyst, Airspace Manager | `01b_airspace_constraints.json` |
+| `surveillance_crew` | `SurveillanceCrew` | Radar Controller, Conflict Analyst | `02_surveillance.json` |
+| `tactical_resolution_crew` | `TacticalResolutionCrew` | Resolution Options Analyst, Executive Controller | `03_tactical_resolution.json` |
+| `safety_validation_crew` * | `SafetyValidationCrew` | Verification Officer, ATC Supervisor | `04_safety_validation.json` |
+| `reporting_crew` | `ReportingCrew` | Radio Communications Officer, ATC Report Officer | `report.md` |
+
+\* Additional crews of our design; the other four are mandatory.
+
+**Status.** The crews are skeletons (#13): agents and tasks have short placeholder
+definitions, and the flow still uses deterministic steps. Each crew is completed in its own
+issue (#43-#48), which also replaces its placeholder in `main.py`.
 
 Rules agreed for all crews:
 
 - Each crew writes its result to an intermediate file in `output/` and reads its input
   from the previous crew's file, so it can be run and tested on its own.
+- The only `{placeholders}` allowed in the YAML are the kickoff inputs that the flow passes:
+  `{scenario_dir}` and `{output_dir}` (checked by `tests/test_crews.py`).
 - Structured outputs use Pydantic models (`output_pydantic`). Reuse the models in
-  `tools/conflict_detection.py` when possible.
+  `models.py` (#30) and `tools/conflict_detection.py`.
 - Agents never compute separations by themselves: they call `ConflictDetectionTool`.
+- Sequential process, no manager agent: what runs next is decided by the routers of the flow.
+- Method names in `<crew_name>.py` must match the YAML keys exactly.

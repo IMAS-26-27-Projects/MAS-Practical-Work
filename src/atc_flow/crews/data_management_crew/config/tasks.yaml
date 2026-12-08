@@ -1,0 +1,24 @@
+# Skeleton (issue #13). Full definitions: see the crew issue (#43-#48).
+
+validate_scenario:
+  description: >
+    Load airspace.graphml, aircraft.json and flight_plans.json from {scenario_dir}. Validate
+    each flight plan (known aircraft, nodes and airways) and normalise the data.
+  expected_output: >
+    The normalised aircraft and valid flight plans, and the list of rejected flight plans
+    with their reasons.
+  agent: flight_data_assistant
+
+build_trajectories:
+  description: >
+    Build the nominal 4D trajectory of every valid flight plan.
+  expected_output: >
+    One trajectory per valid flight: waypoint, ETA in seconds, position and altitude.
+  agent: trajectory_planner
+
+assign_priorities:
+  description: >
+    Assign a priority level and handling rules to every aircraft from its status field.
+  expected_output: >
+    One priority level and the handling rules per aircraft.
+  agent: flight_priority_officer

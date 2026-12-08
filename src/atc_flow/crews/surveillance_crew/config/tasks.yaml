@@ -1,0 +1,15 @@
+# Skeleton (issue #13). Full definitions: see the crew issue (#43-#48).
+
+detect_conflicts:
+  description: >
+    Run the conflict detection tool on the scenario {scenario_dir}.
+  expected_output: >
+    Every conflict found by the tool, unchanged, and the invalid flight plans.
+  agent: radar_controller
+
+prioritise_conflicts:
+  description: >
+    Classify and order the detected conflicts.
+  expected_output: >
+    The conflicts with their type, severity and time to conflict, sorted by priority.
+  agent: conflict_analyst
