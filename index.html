@@ -309,6 +309,21 @@ footer code{background:rgba(255,228,232,.14);color:#ffe8eb}
 @media (max-width:900px){.trip,.cols,.passes{grid-template-columns:minmax(0,1fr)}.gloss{grid-template-columns:repeat(2,minmax(0,1fr))}.rules{grid-template-columns:repeat(2,minmax(0,1fr))}.cabins{grid-auto-columns:minmax(270px,46%)}.booking form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.booking .btn{grid-column:1/-1}.board .cap-c,.board .capth{display:none}}
 @media (max-width:600px){#deps th.stt{width:112px}#deps th.flt{width:50px}.links{display:none}.gloss,.choices,.rules{grid-template-columns:minmax(0,1fr)}.cabins{grid-auto-columns:86%}.booking form{grid-template-columns:minmax(0,1fr)}.pass{grid-template-columns:minmax(0,1fr)}.stub{border-left:0;border-top:2px dashed rgba(255,255,255,.35)}.runhead>span:last-child{display:none}table{font-size:13px}th,td{padding:7px 6px}.board .via,.board .gate,.board .go{display:none}.doc{grid-template-columns:minmax(0,1fr) 64px}.mhead .big{font-size:44px}.hero{height:300vh}#jetwrap{top:60%}.hint{bottom:14vh}.cap3{bottom:26vh}}
 @media (max-height:720px) and (min-width:601px){.hero h1{font-size:clamp(32px,4.4vw,52px)}.sub{margin:12px 0 18px}}
+.pass .radio{grid-column:1/-1}
+.radio{margin:0;background:#0d1a25;color:#e6f1f8;padding:12px 14px 13px;font:13px/1.5 var(--mono);box-shadow:inset 0 0 0 1px rgba(142,202,230,.25)}
+.radio .rh span{white-space:nowrap}
+.radio .rh{display:flex;justify-content:space-between;align-items:center;gap:10px;color:#8ecae6;font-size:11px;letter-spacing:.12em}
+.radio .rh i{display:inline-block;width:7px;height:7px;margin-right:7px;background:#3a2327;vertical-align:1px}
+.radio.air .rh i{background:#ff3b4f;box-shadow:0 0 8px #ff3b4f;animation:rblink .8s steps(2) infinite}
+.radio .ln{display:grid;grid-template-columns:38px minmax(0,1fr);gap:8px;margin-top:7px}
+.radio .ln b{font-weight:600;color:#8ecae6}
+.radio .ln span{font-weight:600}
+.radio .ln.rb b,.radio .ln.rb span{color:rgba(230,241,248,.62);font-weight:500}
+.radio .ln.on span{color:#fff;text-shadow:0 0 8px rgba(142,202,230,.55)}
+.say{font:600 12px/1 var(--sans);letter-spacing:.02em;background:#c8102e;color:#fff;border:0;border-radius:0;padding:8px 12px;cursor:pointer;transition:background .2s}
+.say:hover{background:#a50d24}
+.say[aria-busy=true]{background:#1e6b45}
+.no-tts .say{display:none}
 /* ---------- radar ---------- */
 .tower{position:relative;margin:0 calc(-1 * clamp(22px,5vw,64px));background:linear-gradient(#131920,#0b0f14 70%);overflow:hidden;isolation:isolate}
 .cab{position:relative;height:clamp(84px,11vw,132px);background:linear-gradient(#4f9fd0,#8ecae6 55%,#d7ecf5);overflow:hidden;border-top:10px solid #0d1217;box-shadow:inset 0 6px 10px -4px rgba(0,0,0,.45)}
@@ -1046,7 +1061,7 @@ function legsOf(r){
   return out;
 }
 function render(){
-  cancelAnimationFrame(anim);
+  cancelAnimationFrame(anim); if (typeof stopSay === "function") stopSay();
   run = RUNS[$("#scen").value + "|" + $("#sup").value];
   const legs = legsOf(run); seq = legs.map(l => l[0]);
   $("#legs").innerHTML = legs.map(([id, name, d, bad]) => `<li class="done${bad ? " rej" : ""}"><span class="t">${esc(id)}</span><b>${esc(name)}</b><br><span class="d">${esc(tr(d))}</span></li>`).join("");
@@ -1059,7 +1074,7 @@ function render(){
         <div><dt>${esc(tr(both("Tactical attempts", "Intentos de Tactical")))}</dt><dd>${n} / 3</dd></div>
         <div><dt>${esc(tr(flag ? both("Last proposal", "Última propuesta") : both("Approved levels", "Niveles aprobados")))}</dt><dd>${esc(fin)}</dd></div>
         <div><dt>${esc(tr(both("Crews run", "Crews ejecutadas")))}</dt><dd>${new Set(seq.filter(s => !s.startsWith("R") || s === "REP")).size} / 6</dd></div></dl></div>
-    <div class="stub"><div><b>${n}</b><span>${esc(tr(n === 1 ? both("attempt", "intento") : both("attempts", "intentos")))}</span></div></div>`;
+    <div class="stub"><div><b>${n}</b><span>${esc(tr(n === 1 ? both("attempt", "intento") : both("attempts", "intentos")))}</span></div></div>${radioBox(run)}`;
   $("#report").textContent = run.report;
   drawMap();
 }
@@ -1279,7 +1294,7 @@ ${tape}
 <text id="rcap" x="-250" y="-218" font-size="10.5" fill="rgba(142,202,230,.85)"></text>
 <text x="230" y="-240" font-size="10" fill="rgba(142,202,230,.6)" text-anchor="end">RNG 17 NM</text>
 <g id="rban" opacity="0"><rect x="-150" y="168" width="300" height="26" fill="#c8102e"/><text x="0" y="185.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="600" letter-spacing=".08em"></text></g>
-<g id="rradio" opacity="0"><rect x="-245" y="204" width="490" height="40" fill="rgba(10,20,29,.92)" stroke="#8ecae6"/><text x="-233" y="221" font-size="9" fill="#8ecae6" letter-spacing=".12em">TWR ▸ RADIO</text><text id="rradiot" x="-233" y="236" font-size="12" fill="#fff" font-weight="600"></text></g>
+<g id="rradio" opacity="0"><rect x="-245" y="204" width="490" height="40" fill="rgba(10,20,29,.92)" stroke="#8ecae6"/><text id="rradiol" x="-233" y="221" font-size="9" fill="#8ecae6" letter-spacing=".12em">TWR ▸ RADIO</text><g id="rtx"><rect x="205" y="212" width="30" height="13" fill="#3a2327"/><text x="220" y="222" font-size="9" fill="#fff" text-anchor="middle" font-weight="600">TX</text></g><text id="rradiot" x="-233" y="236" font-size="12" fill="#fff" font-weight="600"></text></g>
 <g id="rrew" opacity="0"><text x="0" y="-150" font-size="22" fill="rgba(230,241,248,.85)" text-anchor="middle" font-weight="600">◀◀</text></g>`;
 }
 rsvg.innerHTML = radarSVG();
@@ -1351,6 +1366,8 @@ function rDraw(now){
   ban.querySelector("rect").setAttribute("fill", R.banner && R.banner.ok ? "#1e6b45" : "#c8102e");
   rq("#rradio").setAttribute("opacity", R.radio ? 1 : 0);
   rq("#rradiot").textContent = R.radio;
+  rq("#rradiol").textContent = R.radioWho || "TWR ▸ RADIO";
+  rq("#rtx rect").setAttribute("fill", R.tx ? (Math.sin(now / 90) > 0 ? "#ff3b4f" : "#a50d24") : "#3a2327");
   rq("#rrew").setAttribute("opacity", R.rew ? .5 + .5 * Math.abs(Math.sin(now / 120)) : 0);
   rRead();
 }
@@ -1399,7 +1416,7 @@ async function rRun(mode, fast){
   $("#tower").classList.add("on");
   const run = RUNS["sample_conflict|" + mode], c = run.conflicts[0], tc = c.t;
   const w = ms => fast ? Promise.resolve() : rWait(ms, id);
-  Object.assign(R, {t: 0, lv: {AC1: run.aircraft.AC1, AC2: run.aircraft.AC2}, chg: null, alert: false, cpa: 0, banner: null, radio: "", log: []});
+  stopSay(); Object.assign(R, {t: 0, lv: {AC1: run.aircraft.AC1, AC2: run.aircraft.AC2}, chg: null, alert: false, cpa: 0, banner: null, radio: "", radioWho: "", tx: false, log: []});
   R.caption = both("Original plans (01): nobody acts", "Planes originales (01): nadie actúa"); rLog();
   try {
     rPush("01", both("2 valid plans · AC1 A→B · AC2 B→A · FL300 · 480 kt", "2 planes válidos · AC1 A→B · AC2 B→A · FL300 · 480 kt"));
@@ -1434,7 +1451,8 @@ async function rRun(mode, fast){
         R.caption = both("Reporting: radio instruction", "Reporting: instrucción por radio");
         R.banner = Object.assign(both("Separated · approved", "Separados · aprobada"), {ok: true});
         rPush("MD", both(`report.md · “${radio}”`, `report.md · “${radio}”`), "ok");
-        R.radio = radio; radioSay(radio, fast);
+        R.radio = radio;
+        if (!fast && soundOn && actx && actx.state === "running") say([{ac: a.aircraft, upw, fl}], ph => { R.tx = !!ph; if (ph){ R.radioWho = ph.who; R.radio = ph.text; } });
         return;
       }
     }
@@ -1444,7 +1462,6 @@ async function rRun(mode, fast){
     if (!fast) sfx("hand");
   } catch (e) { if (e !== "x") throw e; }
 }
-function radioSay(text, fast){ /* step 2: voice */ }
 $$("#rmodes button").forEach(b => b.addEventListener("click", () => rRun(b.dataset.m)));
 $("#rplay").addEventListener("click", () => rRun(R.mode));
 new IntersectionObserver(es => es.forEach(e => {
@@ -1454,7 +1471,94 @@ new IntersectionObserver(es => es.forEach(e => {
 function radarLang(){ rLog(); lastRead = ""; setSound(); }
 setSound(); rDraw(performance.now()); requestAnimationFrame(rFrame);
 const rp = new URLSearchParams(location.search).get("radar");
-if (rp){ const [m, ff] = rp.split(","); R.auto = true; rRun(m || "placeholder", ff === "end"); }
+if (rp){ const [m, ff] = rp.split(","); R.auto = true; setTimeout(() => rRun(m || "placeholder", ff === "end"), 0); }
+
+/* ---------- radio: tower clearance and pilot readback (ICAO phraseology) ---------- */
+const TTS = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+if (!TTS) document.documentElement.classList.add("no-tts");
+const PHON = {A:"Alfa",B:"Bravo",C:"Charlie",D:"Delta",E:"Echo",F:"Foxtrot",G:"Golf",H:"Hotel",I:"India",J:"Juliett",K:"Kilo",L:"Lima",M:"Mike",N:"November",O:"Oscar",P:"Papa",Q:"Quebec",R:"Romeo",S:"Sierra",T:"Tango",U:"Uniform",V:"Victor",W:"Whiskey",X:"X-ray",Y:"Yankee",Z:"Zulu"};
+const DIG = ["zero", "one", "two", "tree", "four", "fife", "six", "seven", "eight", "niner"];
+const spell = cs => [...cs].map(ch => /\d/.test(ch) ? DIG[ch] : PHON[ch.toUpperCase()] || ch).join(" ");
+const digits = n => [...String(n)].map(d => DIG[d]).join(" ");
+const lines = m => {
+  const v = m.upw ? "climb" : "descend", V = m.upw ? "Climb" : "Descend";
+  return {tower: {who: "TWR ▸ RADIO", text: `${m.ac}, ${v} to flight level ${m.fl}, due traffic`, say: `${spell(m.ac)}, ${v} flight level ${digits(m.fl)}, due traffic.`},
+          pilot: {who: `${m.ac} ▸ READBACK`, text: `${V} flight level ${m.fl}, ${m.ac}`, say: `${V} flight level ${digits(m.fl)}, ${spell(m.ac)}.`}};
+};
+let VOICES = [];
+const loadVoices = () => { if (TTS) VOICES = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)); };
+if (TTS){ loadVoices(); speechSynthesis.addEventListener("voiceschanged", loadVoices); }
+const towerVoice = () => VOICES.find(v => /en-GB/i.test(v.lang)) || VOICES[0] || null;
+const pilotVoice = () => { const tw = towerVoice(); return VOICES.find(v => v !== tw && /en-US/i.test(v.lang)) || VOICES.find(v => v !== tw) || tw; };
+function speak(text, voice, pitch, rate){
+  return new Promise(res => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = voice ? voice.lang : "en-GB"; if (voice) u.voice = voice;
+    u.pitch = pitch; u.rate = rate; u.volume = 1;
+    const done = () => { clearTimeout(tm); res(); };
+    const tm = setTimeout(done, text.length * 90 + 2500);
+    u.onend = done; u.onerror = done;
+    speechSynthesis.speak(u);
+  });
+}
+let noiseBuf = null;
+function squelch(close){
+  if (!actx || actx.state !== "running") return;
+  if (!noiseBuf){ noiseBuf = actx.createBuffer(1, actx.sampleRate * .3, actx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const at = actx.currentTime + .01, src = actx.createBufferSource(), bp = actx.createBiquadFilter(), g = actx.createGain();
+  src.buffer = noiseBuf; bp.type = "bandpass"; bp.frequency.value = 1900; bp.Q.value = .8;
+  const len = close ? .22 : .12;
+  g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(.09, at + .008); g.gain.exponentialRampToValueAtTime(.001, at + len);
+  src.connect(bp).connect(g).connect(actx.destination); src.start(at); src.stop(at + len + .02);
+  const o = actx.createOscillator(), og = actx.createGain();
+  o.type = "square"; o.frequency.value = close ? 1250 : 2400;
+  og.gain.setValueAtTime(0, at); og.gain.linearRampToValueAtTime(.025, at + .003); og.gain.exponentialRampToValueAtTime(.0005, at + (close ? .16 : .03));
+  o.connect(og).connect(actx.destination); o.start(at + (close ? len * .6 : 0)); o.stop(at + len + .2);
+}
+let sayId = 0;
+const pause = ms => new Promise(r => setTimeout(r, ms));
+function stopSay(){ sayId++; if (TTS) speechSynthesis.cancel(); }
+async function say(list, onPhase){
+  if (!TTS) return;
+  stopSay(); const id = sayId;
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== "running") await actx.resume(); } catch (e) {}
+  for (const m of list){
+    const l = lines(m);
+    for (const [who, pitch, rate, voice] of [["tower", 1, 1.08, towerVoice()], ["pilot", .72, 1.02, pilotVoice()]]){
+      if (id !== sayId) return;
+      onPhase && onPhase(l[who]); squelch(false); await pause(140);
+      await speak(l[who].say, voice, pitch, rate);
+      if (id !== sayId) return;
+      squelch(true); await pause(who === "tower" ? 450 : 300);
+    }
+  }
+  if (id === sayId) onPhase && onPhase(null);
+}
+function radioBox(r){
+  const last = r.routes[r.routes.length - 1];
+  if (last !== "all_approved") return "";
+  const seen = new Map();
+  for (const m of r.attempts[r.attempts.length - 1]) if (m.decision === "approved"){
+    const k = m.aircraft + m.level_ft;
+    if (!seen.has(k)) seen.set(k, {ac: m.aircraft, fl: Math.round(m.level_ft / 100), upw: m.level_ft > r.aircraft[m.aircraft]});
+  }
+  const list = [...seen.values()];
+  if (!list.length) return "";
+  return `<div class="radio" data-radio='${esc(JSON.stringify(list))}'><div class="rh"><span><i></i>${esc(tr(both("Radio · report.md", "Radio · report.md")))}</span><button type="button" class="say">${esc(tr(both("▶ Listen", "▶ Escuchar")))}</button></div>${list.map((m, i) => { const l = lines(m); return `<div class="ln" data-k="${i}t"><b>TWR</b><span>${esc(l.tower.text)}</span></div><div class="ln rb" data-k="${i}p"><b>${esc(m.ac)}</b><span>${esc(l.pilot.text)}</span></div>`; }).join("")}</div>`;
+}
+$("#pass").addEventListener("click", e => {
+  const b = e.target.closest(".say"); if (!b) return;
+  const box = b.closest(".radio"), list = JSON.parse(box.dataset.radio);
+  if (b.getAttribute("aria-busy") === "true"){ stopSay(); box.classList.remove("air"); box.querySelectorAll(".ln").forEach(x => x.classList.remove("on")); b.removeAttribute("aria-busy"); b.textContent = tr(both("▶ Listen", "▶ Escuchar")); return; }
+  b.setAttribute("aria-busy", "true"); b.textContent = tr(both("■ On air", "■ En el aire")); box.classList.add("air");
+  let i = 0, phase = 0;
+  say(list, ph => {
+    box.querySelectorAll(".ln").forEach(x => x.classList.remove("on"));
+    if (!ph){ box.classList.remove("air"); b.removeAttribute("aria-busy"); b.textContent = tr(both("▶ Listen", "▶ Escuchar")); return; }
+    const k = `${i}${phase ? "p" : "t"}`; const el = box.querySelector(`[data-k="${k}"]`); if (el) el.classList.add("on");
+    if (phase){ phase = 0; i++; } else phase = 1;
+  });
+});
 
 /* ---------- wiring ---------- */
 function setLang(l, initial){
