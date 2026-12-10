@@ -138,10 +138,11 @@ moved, their handling rules (from \fname{01}) and the nearby constraint zones (f
 \fname{01b}). On a retry its only input is \fname{04_safety_validation.json}, which carries
 each rejected conflict with its context copied from \fname{02}, the rejected manoeuvre, the
 conflicts that remain after it (with their context, also the new ones that are not in
-\fname{02}) and the feedback of the ATC Supervisor (SUP). The
+\fname{02}), the feedback of the ATC Supervisor (SUP) and the manoeuvres rejected in earlier
+attempts, so that none of them is proposed again. The
 Flow chooses the file from its iteration counter, so no language model decides it. Following
 rule~3, the agents only add their decisions to these files: the Conflict Analyst (CA) sets
-the type, severity and order of each conflict; EC returns only the identifier of the chosen
+the type, severity and order of each conflict by its identifier; EC returns only the identifier of the chosen
 option, and code builds the manoeuvre from the output of the tool; and SUP writes only its
 decision, reason and suggestion, which code merges with the facts. A language model never
 copies the numbers.

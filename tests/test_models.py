@@ -2,6 +2,7 @@
 and the models reject the inconsistent data an agent could produce."""
 
 from pathlib import Path
+from typing import get_args
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -20,6 +21,8 @@ from atc_flow.models import (
     CircleArea,
     ClassifiedConflict,
     ConflictBrief,
+    ConflictClassification,
+    ConflictClassifications,
     ConflictOptions,
     ConstraintZone,
     DataManagementOutput,
@@ -31,6 +34,7 @@ from atc_flow.models import (
     NodeArea,
     OptionsBrief,
     PolygonArea,
+    RejectedAttempt,
     ResolutionOptions,
     SafetyValidationOutput,
     SupervisorReview,
@@ -203,6 +207,13 @@ EXAMPLES: list[BaseModel] = [
     OPTIONS,
     BRIEF,
     ManoeuvreChoices(choices=[CHOICE]),
+    ConflictClassifications(
+        classifications=[
+            ConflictClassification(
+                conflict_id="AC1-AC2@112.5", conflict_type="head_on", severity="high"
+            )
+        ]
+    ),
     SupervisorReviews(reviews=[SupervisorReview(conflict_id="AC1-AC2@112.5", decision="approved")]),
 ]
 
@@ -396,10 +407,79 @@ def test_flow_files_match_the_contract(tmp_path, scenario):
     surveillance = read_output(tmp_path / SURVEILLANCE_FILE, SurveillanceOutput)
     assert {t.aircraft_id for t in data.trajectories} == {"AC1", "AC2"}
     assert surveillance.checked_aircraft == ["AC1", "AC2"]
+    read_output(tmp_path / AIRSPACE_CONSTRAINTS_FILE, AirspaceConstraintsOutput)
     if surveillance.has_conflicts:
         tactical = read_output(tmp_path / TACTICAL_RESOLUTION_FILE, TacticalOutput)
-        ids = [m.conflict_id for m in tactical.manoeuvres]
-        assert ids == [c.conflict_id for c in surveillance.conflicts]
-    # Not produced by the flow yet (#31).
-    assert not (tmp_path / AIRSPACE_CONSTRAINTS_FILE).exists()
-    assert not (tmp_path / SAFETY_VALIDATION_FILE).exists()
+        validation = read_output(tmp_path / SAFETY_VALIDATION_FILE, SafetyValidationOutput)
+        ids = [c.conflict_id for c in surveillance.conflicts]
+        assert [m.conflict_id for m in tactical.manoeuvres] == ids
+        assert [d.conflict_id for d in validation.decisions] == ids
+    else:
+        assert not (tmp_path / TACTICAL_RESOLUTION_FILE).exists()
+        assert not (tmp_path / SAFETY_VALIDATION_FILE).exists()
+
+
+# Structured outputs written by a language model (rule 3: decisions only, no numbers).
+LLM_OUTPUTS = [ConflictClassifications, OptionsBrief, ManoeuvreChoices, SupervisorReviews]
+
+
+def _leaf_types(annotation):
+    args = get_args(annotation)
+    if args:
+        for arg in args:
+            yield from _leaf_types(arg)
+    elif isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        for field in annotation.model_fields.values():
+            yield from _leaf_types(field.annotation)
+    else:
+        yield annotation
+
+
+@pytest.mark.parametrize("model", LLM_OUTPUTS, ids=lambda m: m.__name__)
+def test_llm_outputs_have_no_numbers(model):
+    """Every number of the system comes from a tool or from code, never from an LLM output."""
+    numeric = [t for t in _leaf_types(model) if isinstance(t, type) and issubclass(t, int | float)]
+    assert not numeric, f"{model.__name__} has numeric fields: {numeric}"
+
+
+def test_code_applies_the_classification_of_the_analyst():
+    surveillance = EXAMPLES[2]
+    ids = [c.conflict_id for c in surveillance.conflicts][::-1]
+    labels = ConflictClassifications(
+        classifications=[
+            ConflictClassification(conflict_id=i, conflict_type="crossing", severity="low")
+            for i in ids
+        ]
+    )
+    classified = surveillance.with_classifications(labels)
+    assert [c.conflict_id for c in classified.conflicts] == ids  # reordered
+    assert {(c.conflict_type, c.severity) for c in classified.conflicts} == {("crossing", "low")}
+    by_id = {c.conflict_id: c for c in surveillance.conflicts}
+    for c in classified.conflicts:  # the detector numbers are untouched
+        assert c.aircraft_conflict == by_id[c.conflict_id].aircraft_conflict
+
+
+def test_classification_must_cover_exactly_the_conflicts():
+    labels = ConflictClassifications(
+        classifications=[
+            ConflictClassification(
+                conflict_id="AC1-AC2@112.5", conflict_type="head_on", severity="low"
+            )
+        ]
+    )
+    with pytest.raises(ValueError):
+        EXAMPLES[2].with_classifications(labels)  # AC2-WX1@300 is missing
+
+
+def test_04_keeps_the_history_of_rejected_attempts():
+    rejected = VALIDATION.decisions[1]
+    history = rejected.attempts_so_far(iteration=1)
+    assert history == [
+        RejectedAttempt(
+            iteration=1,
+            manoeuvre=rejected.manoeuvre,
+            reason=rejected.reason,
+            suggestion=rejected.suggestion,
+        )
+    ]
+    assert VALIDATION.decisions[0].attempts_so_far(iteration=1) == []  # approved

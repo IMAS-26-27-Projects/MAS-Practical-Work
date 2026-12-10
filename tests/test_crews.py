@@ -13,7 +13,12 @@ from atc_flow.crews.reporting_crew import ReportingCrew
 from atc_flow.crews.safety_validation_crew import SafetyValidationCrew
 from atc_flow.crews.surveillance_crew import SurveillanceCrew
 from atc_flow.crews.tactical_resolution_crew import TacticalResolutionCrew
-from atc_flow.models import ManoeuvreChoices, OptionsBrief, SupervisorReviews
+from atc_flow.models import (
+    ConflictClassifications,
+    ManoeuvreChoices,
+    OptionsBrief,
+    SupervisorReviews,
+)
 
 CREWS_DIR = Path(__file__).resolve().parents[1] / "src" / "atc_flow" / "crews"
 
@@ -93,3 +98,9 @@ def test_supervisor_outputs_only_its_reviews():
     """Issue #32: code, not the LLM, merges the reviews with the facts into 04."""
     review = SafetyValidationCrew().crew().tasks[-1]
     assert review.output_pydantic is SupervisorReviews
+
+
+def test_conflict_analyst_outputs_only_its_classification():
+    """Code applies the type, severity and order to 02; the analyst copies no numbers."""
+    prioritise = SurveillanceCrew().crew().tasks[-1]
+    assert prioritise.output_pydantic is ConflictClassifications

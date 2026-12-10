@@ -14,12 +14,14 @@ own as long as it respects them.
 Tactical Resolution never reads the raw files (issue #32). ``02`` is its self-contained input on
 the first attempt and ``04`` on a retry: code copies into them everything the Resolution
 Options Analyst needs (aircraft that may be moved, handling rules, nearby zones, the rejected
-manoeuvre and the reason). Agents only add their decisions (rule 3: numbers come from tools,
-decisions come from agents): the Conflict Analyst sets the type, severity and order of each
-conflict, the Executive Controller chooses an option of ``ResolutionOptionsTool`` by id
-(:class:`ManoeuvreChoice`, turned into a :class:`Manoeuvre` by code), and the ATC Supervisor
-writes a :class:`SupervisorReview` that code merges into ``04``. No language model copies a
-number.
+manoeuvre, the reason, the remaining conflicts and the earlier rejected attempts).
+
+Agents only add their decisions (rule 3: numbers come from tools, decisions come from agents),
+and code merges them with the facts. The Conflict Analyst returns type, severity and order per
+conflict id (:class:`ConflictClassifications`); the Executive Controller returns the id of an
+option of ``ResolutionOptionsTool`` (:class:`ManoeuvreChoices`, turned into a
+:class:`Manoeuvre` by code); the ATC Supervisor returns a :class:`SupervisorReview` per
+conflict. No language model writes a number (checked by ``tests/test_models.py``).
 
 The field descriptions are read by the agents when these models are used as structured
 outputs, so they must stay short and precise. Units are always explicit in the field name:
@@ -395,6 +397,37 @@ class SurveillanceOutput(BaseModel):
     def has_conflicts(self) -> bool:
         return bool(self.conflicts)
 
+    def with_classifications(self, classifications: ConflictClassifications) -> SurveillanceOutput:
+        """Apply the Conflict Analyst's decisions: type, severity and order. The conflicts and
+        their numbers are kept as they are; raises if a conflict is missing or unknown."""
+        by_id = {c.conflict_id: c for c in self.conflicts}
+        ids = [c.conflict_id for c in classifications.classifications]
+        if sorted(ids) != sorted(by_id):
+            raise ValueError(f"classifications {ids} do not match the conflicts {list(by_id)}")
+        conflicts = [
+            by_id[c.conflict_id].model_copy(
+                update={"conflict_type": c.conflict_type, "severity": c.severity}
+            )
+            for c in classifications.classifications
+        ]
+        return self.model_copy(update={"conflicts": conflicts})
+
+
+class ConflictClassification(BaseModel):
+    """Decision of the Conflict Analyst on one conflict, referred to by id."""
+
+    conflict_id: str = Field(description="Conflict being classified")
+    conflict_type: ConflictType = Field(description="Type of conflict")
+    severity: Severity = Field(description="low, medium, high or critical")
+
+
+class ConflictClassifications(BaseModel):
+    """Structured output of the Conflict Analyst; code applies it to 02."""
+
+    classifications: list[ConflictClassification] = Field(
+        default_factory=list, description="One entry per conflict, most urgent first"
+    )
+
 
 # --------------------------------------------------------------------------- 03 tactical
 
@@ -500,7 +533,6 @@ class OptionsBrief(BaseModel):
     """Output of the Resolution Options Analyst, passed to the Executive Controller inside the
     Tactical Resolution crew (it is not an intermediate file)."""
 
-    iteration: int = Field(0, ge=0, description="0 on the first attempt, +1 on each retry")
     conflicts: list[ConflictBrief] = Field(
         default_factory=list, description="One entry per conflict to solve, in priority order"
     )
@@ -583,6 +615,15 @@ class SupervisorReviews(BaseModel):
     )
 
 
+class RejectedAttempt(BaseModel):
+    """A manoeuvre rejected in an earlier iteration, kept so it is not proposed again."""
+
+    iteration: int = Field(ge=0, description="Iteration in which it was rejected")
+    manoeuvre: Manoeuvre = Field(description="Manoeuvre that was rejected")
+    reason: str = Field(description="Why the supervisor rejected it")
+    suggestion: str | None = Field(None, description="What the supervisor suggested instead")
+
+
 class ValidationDecision(SupervisorReview):
     """One decision of ``04``: the supervisor's review plus the facts copied by code, so that a
     retry of Tactical Resolution needs nothing but ``04``."""
@@ -595,6 +636,10 @@ class ValidationDecision(SupervisorReview):
     )
     conflict: ClassifiedConflict | None = Field(
         None, description="Rejected only: the conflict to solve again, copied from 02"
+    )
+    earlier_attempts: list[RejectedAttempt] = Field(
+        default_factory=list,
+        description="Manoeuvres rejected for this conflict in earlier iterations, oldest first",
     )
 
     @model_validator(mode="after")
@@ -614,6 +659,7 @@ class ValidationDecision(SupervisorReview):
         manoeuvre: Manoeuvre,
         remaining_conflicts: Sequence[ClassifiedConflict],
         conflict: ClassifiedConflict,
+        earlier_attempts: Sequence[RejectedAttempt] = (),
     ) -> ValidationDecision:
         """Merge the supervisor's review with the facts; the context is kept only if rejected."""
         return cls(
@@ -621,7 +667,20 @@ class ValidationDecision(SupervisorReview):
             manoeuvre=manoeuvre,
             remaining_conflicts=list(remaining_conflicts),
             conflict=conflict if review.decision == "rejected" else None,
+            earlier_attempts=list(earlier_attempts),
         )
+
+    def attempts_so_far(self, iteration: int) -> list[RejectedAttempt]:
+        """History to carry into the next 04: earlier attempts plus this one if rejected."""
+        if self.decision == "approved":
+            return list(self.earlier_attempts)
+        this = RejectedAttempt(
+            iteration=iteration,
+            manoeuvre=self.manoeuvre,
+            reason=self.reason,
+            suggestion=self.suggestion,
+        )
+        return [*self.earlier_attempts, this]
 
 
 class SafetyValidationOutput(BaseModel):

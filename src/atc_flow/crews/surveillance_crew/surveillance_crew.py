@@ -13,6 +13,7 @@ from crewai import Agent, Crew, Process, Task
 from crewai.agents.agent_builder.base_agent import BaseAgent
 from crewai.project import CrewBase, agent, crew, task
 
+from atc_flow.models import ConflictClassifications
 from atc_flow.tools.conflict_tool import ConflictDetectionTool
 
 
@@ -46,7 +47,10 @@ class SurveillanceCrew:
 
     @task
     def prioritise_conflicts(self) -> Task:
-        return Task(config=self.tasks_config["prioritise_conflicts"])  # type: ignore[index]
+        return Task(
+            config=self.tasks_config["prioritise_conflicts"],  # type: ignore[index]
+            output_pydantic=ConflictClassifications,
+        )
 
     @crew
     def crew(self) -> Crew:
