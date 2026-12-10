@@ -130,6 +130,17 @@ def test_retry_only_solves_the_rejected_conflicts(tmp_path, monkeypatch):
     assert kept["AC1-AC2@112.5"] != first.manoeuvres[0]  # rejected: solved again
     assert retry.iteration == 1
     assert flow.state.routes == [CONFLICTS, RETRY, ALL_APPROVED]
+    # The approved manoeuvre moves AC2, so the retry moves the other aircraft instead of
+    # giving AC2 a second, different plan.
+    assert kept["AC1-AC2@112.5"].aircraft_id != kept["AC1-AC2@337.5"].aircraft_id
+
+
+def test_placeholder_survives_more_retries(tmp_path, monkeypatch):
+    """The placeholder level changes cycle, so raising MAX_RETRIES does not crash."""
+    monkeypatch.setattr(main, "MAX_RETRIES", 4)
+    monkeypatch.setattr(main, "review_manoeuvres", supervisor({"AC1-AC2@112.5"}, 99, []))
+    flow = run("sample_conflict", tmp_path)
+    assert flow.state.routes == [CONFLICTS, RETRY, RETRY, RETRY, RETRY, FLAGGED]
 
 
 def test_no_valid_flight_plan_means_nothing_to_check(tmp_path):

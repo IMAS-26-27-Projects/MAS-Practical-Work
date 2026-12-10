@@ -584,6 +584,19 @@ class TacticalOutput(BaseModel):
         default_factory=list, description="One manoeuvre per conflict"
     )
 
+    @model_validator(mode="after")
+    def _one_plan_per_aircraft(self) -> TacticalOutput:
+        """Safety Validation applies every manoeuvre to the plans, so two different plans for
+        the same aircraft would make one of them be checked against the wrong plan."""
+        plans: dict[str, FlightPlan] = {}
+        for m in self.manoeuvres:
+            if plans.setdefault(m.aircraft_id, m.modified_flight_plan) != m.modified_flight_plan:
+                raise ValueError(
+                    f"two different flight plans for {m.aircraft_id}: conflicts that share an "
+                    "aircraft must be solved together"
+                )
+        return self
+
 
 # --------------------------------------------------------------------------- 04 validation
 

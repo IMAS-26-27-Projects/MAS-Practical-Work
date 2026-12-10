@@ -483,3 +483,17 @@ def test_04_keeps_the_history_of_rejected_attempts():
         )
     ]
     assert VALIDATION.decisions[0].attempts_so_far(iteration=1) == []  # approved
+
+
+def test_tactical_output_has_one_plan_per_aircraft():
+    """Safety Validation applies every manoeuvre: two plans for one aircraft would clash."""
+    same_aircraft = CLIMB.model_copy(update={"conflict_id": "AC1-AC2@337.5"})
+    assert len(TacticalOutput(manoeuvres=[CLIMB, same_aircraft]).manoeuvres) == 2
+    descend = same_aircraft.model_copy(
+        update={
+            "new_cruise_altitude_ft": 28000,
+            "modified_flight_plan": PLAN_AC2.model_copy(update={"cruise_altitude_ft": 28000}),
+        }
+    )
+    with pytest.raises(ValidationError, match="two different flight plans for AC2"):
+        TacticalOutput(manoeuvres=[CLIMB, descend])

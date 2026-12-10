@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
 
 from crewai.flow import Flow, listen, or_, router, start
@@ -84,7 +85,8 @@ MAX_RETRIES = 2
 """Times the flow may go back to Tactical Resolution; at most MAX_RETRIES + 1 attempts."""
 
 # Placeholder manoeuvre until the Tactical Resolution crew exists: a level change of a movable
-# aircraft, a different one on each attempt (the first one is the worked example of the report).
+# aircraft, a different one on each attempt (the first one is the worked example of the report),
+# cycled if MAX_RETRIES grows.
 PLACEHOLDER_LEVEL_CHANGES_FT = (2000.0, -2000.0, 4000.0)
 
 
@@ -129,22 +131,43 @@ def classify_conflicts(surveillance: SurveillanceOutput) -> ConflictClassificati
 
 
 def placeholder_manoeuvre(
-    conflict: ClassifiedConflict, data: DataManagementOutput, iteration: int
+    conflict: ClassifiedConflict,
+    data: DataManagementOutput,
+    iteration: int,
+    moved: Mapping[str, Manoeuvre],
+    kept: Mapping[str, Manoeuvre],
 ) -> Manoeuvre:
     """TODO(crew): ROA + EC. Change the level of the last aircraft that may be moved.
+
+    An aircraft has one flight plan per attempt (see ``TacticalOutput``): if it is already moved
+    in this attempt (``moved``), its change is reused; an aircraft of an approved manoeuvre
+    (``kept``) is not moved again unless it is the only option.
 
     With the crew, the EC returns ``ManoeuvreChoices`` and code builds each manoeuvre with
     ``Manoeuvre.from_choice`` from the output of ``ResolutionOptionsTool`` (#41, #46).
     """
-    plans = {p.aircraft_id: p for p in data.flight_plans}
-    aircraft_id = (conflict.movable_aircraft or conflict.aircraft)[-1]
-    level = plans[aircraft_id].cruise_altitude_ft + PLACEHOLDER_LEVEL_CHANGES_FT[iteration]
+    candidates = conflict.movable_aircraft or conflict.aircraft
+    free = [a for a in candidates if a not in kept]
+    reuse = [a for a in candidates if a in moved] or ([] if free else candidates)
+    if reuse:
+        same = (moved | kept)[reuse[-1]]
+        return same.model_copy(
+            update={
+                "conflict_id": conflict.conflict_id,
+                "rationale": f"Placeholder: same change of {same.aircraft_id} as for "
+                f"{same.conflict_id}.",
+            }
+        )
+    aircraft_id = free[-1]
+    plan = next(p for p in data.flight_plans if p.aircraft_id == aircraft_id)
+    change = PLACEHOLDER_LEVEL_CHANGES_FT[iteration % len(PLACEHOLDER_LEVEL_CHANGES_FT)]
+    level = plan.cruise_altitude_ft + change
     return Manoeuvre(
         conflict_id=conflict.conflict_id,
         aircraft_id=aircraft_id,
         type="level_change",
         new_cruise_altitude_ft=level,
-        modified_flight_plan=plans[aircraft_id].model_copy(update={"cruise_altitude_ft": level}),
+        modified_flight_plan=plan.model_copy(update={"cruise_altitude_ft": level}),
         rationale="Placeholder: fixed level change until the Tactical Resolution crew exists.",
     )
 
@@ -280,7 +303,16 @@ class ATCFlow(Flow[ATCState]):
             to_solve = validation.rejected_conflicts
             kept = [d.manoeuvre for d in validation.decisions if d.decision == "approved"]
         self.state.tactical_inputs.append(source.name)
-        solved = [placeholder_manoeuvre(c, self.state.data, self.state.iteration) for c in to_solve]
+        # TODO(#41, #46): solve conflicts that share an aircraft together (one cluster).
+        frozen = {m.aircraft_id: m for m in kept}
+        moved: dict[str, Manoeuvre] = {}
+        solved = []
+        for conflict in to_solve:
+            manoeuvre = placeholder_manoeuvre(
+                conflict, self.state.data, self.state.iteration, moved, frozen
+            )
+            moved.setdefault(manoeuvre.aircraft_id, manoeuvre)
+            solved.append(manoeuvre)
         self.state.tactical = TacticalOutput(
             iteration=self.state.iteration, manoeuvres=kept + solved
         )
@@ -297,6 +329,7 @@ class ATCFlow(Flow[ATCState]):
         data, tactical = self.state.data, self.state.tactical
         plans = {p.aircraft_id: p for p in data.flight_plans}
         for manoeuvre in tactical.manoeuvres:
+            # One plan per aircraft is guaranteed by TacticalOutput, so nothing is overwritten.
             plans[manoeuvre.aircraft_id] = manoeuvre.modified_flight_plan
         detection = detect_conflicts(data.aircraft, list(plans.values()), self._graph())
         # Remaining conflicts with their context, also the new ones that are not in 02.
