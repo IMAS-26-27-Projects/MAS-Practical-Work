@@ -19,8 +19,9 @@ tasks (they do not need to be complete), `main.py` with the flow, and the plot o
 ## Conditional routing and why
 
 Both routers are plain Python methods of the flow (`route_on_conflicts` and
-`route_on_validation` in `main.py`), not agents. They decide on data written by deterministic
-code, and declare their outcomes with `emit=[...]` so that the plot draws every branch.
+`route_on_validation` in `main.py`), not agents. Router 1 decides on the detector's output;
+Router 2 on the supervisor's decisions in `04`. Counting the retries and enforcing the limit is
+always code. Both declare their outcomes with `emit=[...]` so that the plot draws every branch.
 
 | Router | After | Outcomes | Why it is needed |
 |---|---|---|---|
@@ -29,11 +30,12 @@ code, and declare their outcomes with `emit=[...]` so that the plot draws every 
 
 Design choices behind Router 2:
 
-- **Only the rejected conflicts are solved again.** Approved manoeuvres are kept, so a retry
-  costs less than the first attempt and never undoes work that was already checked.
+- **Only the rejected conflicts are solved again.** Approved manoeuvres are kept and checked
+  again together with the new ones, so a retry costs less than the first attempt and a new
+  manoeuvre cannot silently break an approved one.
 - **The retry has everything it needs in `04`**: the conflict, the conflicts that remain after
   the rejected manoeuvre (also new ones), the supervisor's reason and suggestion, and the
-  earlier rejected attempts, so the same manoeuvre is never proposed twice.
+  earlier rejected attempts, so the next proposal can avoid them.
 - **The limit lives in the flow state, not in an agent.** `iteration` is increased by the router
   and compared with `MAX_RETRIES = 2`, so at most three attempts are made and the flow always
   ends: no LLM can skip the limit or loop forever.
