@@ -324,6 +324,20 @@ footer code{background:rgba(255,228,232,.14);color:#ffe8eb}
 .say:hover{background:#a50d24}
 .say[aria-busy=true]{background:#1e6b45}
 .no-tts .say{display:none}
+/* ---------- boarding pass ---------- */
+.bp-who{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
+.bp-who button{display:inline-flex;align-items:center;gap:8px;font:600 13.5px var(--sans);color:var(--ink);background:#fff;border:1px solid #cbd3de;border-radius:0;padding:5px 12px 5px 5px;cursor:pointer;transition:border-color .2s,background .2s,color .2s}
+.bp-who button img{width:26px;height:26px;display:block;background:var(--gold-soft)}
+.bp-who button:hover{border-color:var(--navy2)}
+.bp-who button[aria-pressed=true]{background:var(--navy2);border-color:var(--navy2);color:#fff}
+.bp-card{position:relative;max-width:1000px;filter:drop-shadow(0 18px 26px rgba(40,46,58,.22)) drop-shadow(0 2px 3px rgba(40,46,58,.12))}
+.bp-card canvas{display:block;width:100%;height:auto}
+.bp-card a.bar{position:absolute;left:75%;width:23%;top:64%;height:24%;outline-offset:2px}
+.bp-card.port{max-width:440px}
+.bp-card.port a.bar{left:6%;width:88%;top:83%;height:13%}
+.bp-card a.bar:focus-visible{outline:2px solid var(--navy2)}
+.bp-act{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:24px}
+.bp-act .msg{font-size:13.5px;color:var(--muted)}
 /* ---------- radar ---------- */
 .tower{position:relative;margin:0 calc(-1 * clamp(22px,5vw,64px));background:linear-gradient(#131920,#0b0f14 70%);overflow:hidden;isolation:isolate}
 .cab{position:relative;height:clamp(84px,11vw,132px);background:linear-gradient(#4f9fd0,#8ecae6 55%,#d7ecf5);overflow:hidden;border-top:10px solid #0d1217;box-shadow:inset 0 6px 10px -4px rgba(0,0,0,.45)}
@@ -436,6 +450,7 @@ footer code{background:rgba(255,228,232,.14);color:#ffe8eb}
       <a href="#routing">Routing</a>
       <a href="#coordination"><span class="en">Coordination</span><span class="es">Coordinación</span></a>
       <a href="#departures"><span class="en">Status</span><span class="es">Estado</span></a>
+      <a href="#boarding"><span class="en">Boarding</span><span class="es">Embarque</span></a>
     </nav>
     <div class="lang" role="group" aria-label="Language">
       <button type="button" data-set="en" aria-pressed="true">EN</button>
@@ -527,7 +542,7 @@ footer code{background:rgba(255,228,232,.14);color:#ffe8eb}
       </div>
     </div>
     <div class="legend"><span><span class="en">Positions follow the scenario files exactly (constant speed, 480 kt). The attempts and decisions come from the recorded runs of the simulator below; forced rejections use the test stub.</span><span class="es">Las posiciones siguen exactamente los ficheros del escenario (velocidad constante, 480 kt). Los intentos y decisiones salen de las ejecuciones grabadas del simulador de abajo; los rechazos forzados usan el stub de test.</span></span></div>
-    <div class="folio"><span>Team 11</span><span>1 / 7</span></div>
+    <div class="folio"><span>Team 11</span><span>1 / 8</span></div>
   </article>
 
   <article class="sheet rv" id="simulator">
@@ -543,7 +558,7 @@ footer code{background:rgba(255,228,232,.14);color:#ffe8eb}
         <details class="report"><summary><span class="en">Unedited report.md of this run</span><span class="es">report.md sin editar de esta ejecución</span></summary><pre id="report"></pre></details>
       </div>
     </div>
-    <div class="folio"><span>Team 11</span><span>2 / 7</span></div>
+    <div class="folio"><span>Team 11</span><span>2 / 8</span></div>
   </article>
 
   <article class="sheet rv" id="crews">
@@ -553,7 +568,7 @@ footer code{background:rgba(255,228,232,.14);color:#ffe8eb}
     <div class="scroll-btns"><button type="button" data-dir="-1" aria-label="Previous crews">←</button><button type="button" data-dir="1" aria-label="Next crews">→</button></div>
     <div class="cabins stg" id="cabins"></div>
     <p style="margin-top:18px"><span class="en"><b>After Task 1.</b> The lecturer found the single agent of Tactical Resolution overloaded. We took option (2), preprocessing: the Resolution Options Analyst prepares options with a tool and the Executive Controller only chooses one by id. To avoid moving the overload, <code>02</code> and <code>04</code> are self-contained, so Tactical Resolution never reads the raw files.</span><span class="es"><b>Después de la Task 1.</b> El profesor vio sobrecargado al único agente de Tactical Resolution. Elegimos la opción (2), preprocesar: el Resolution Options Analyst prepara opciones con una tool y el Executive Controller solo elige una por id. Para no trasladar la sobrecarga, <code>02</code> y <code>04</code> son autocontenidos y Tactical Resolution nunca lee los ficheros en bruto.</span></p>
-    <div class="folio"><span>Team 11</span><span>3 / 7</span></div>
+    <div class="folio"><span>Team 11</span><span>3 / 8</span></div>
   </article>
 
   <article class="sheet rv" id="documents">
@@ -567,7 +582,7 @@ footer code{background:rgba(255,228,232,.14);color:#ffe8eb}
     <h3><span class="en">What a language model is allowed to write</span><span class="es">Qué puede escribir un modelo de lenguaje</span></h3>
     <p><span class="en">Rule 3: numbers come from tools, decisions from agents. The agents' outputs hold only ids, labels and explanations; code merges them with the facts, and a test fails if any of these models gets a numeric field.</span><span class="es">Regla 3: los números salen de las tools y las decisiones de los agentes. Las salidas de los agentes solo llevan ids, etiquetas y explicaciones; el código las une con los hechos, y un test falla si alguno de estos modelos tiene un campo numérico.</span></p>
     <div class="scroll"><table id="llm"></table></div>
-    <div class="folio"><span>Team 11</span><span>4 / 7</span></div>
+    <div class="folio"><span>Team 11</span><span>4 / 8</span></div>
   </article>
 
   <article class="sheet rv" id="routing">
@@ -588,7 +603,7 @@ footer code{background:rgba(255,228,232,.14);color:#ffe8eb}
       <button class="btn ink" type="button" data-run="sample_no_conflict|placeholder"><span class="en">See Router 1 skip two crews</span><span class="es">Ver cómo Router 1 se salta dos crews</span> ↑</button>
     </div>
     <p style="margin-top:18px;color:var(--muted);font-size:14.5px"><span class="en">Every branch is tested without an LLM in <code>tests/test_flow.py</code>.</span><span class="es">Cada rama está testeada sin LLM en <code>tests/test_flow.py</code>.</span></p>
-    <div class="folio"><span>Team 11</span><span>5 / 7</span></div>
+    <div class="folio"><span>Team 11</span><span>5 / 8</span></div>
   </article>
 
   <article class="sheet rv" id="coordination">
@@ -598,7 +613,7 @@ footer code{background:rgba(255,228,232,.14);color:#ffe8eb}
     <div class="gloss stg" id="gloss"></div>
     <h3><span class="en">Next steps</span><span class="es">Próximos pasos</span></h3>
     <div class="gloss stg" id="gloss-next"></div>
-    <div class="folio"><span>Team 11</span><span>6 / 7</span></div>
+    <div class="folio"><span>Team 11</span><span>6 / 8</span></div>
   </article>
 
   <article class="sheet rv" id="departures">
@@ -614,8 +629,22 @@ footer code{background:rgba(255,228,232,.14);color:#ffe8eb}
     </div>
     <h3><span class="en">Five rules behind every decision</span><span class="es">Cinco reglas detrás de cada decisión</span></h3>
     <ol class="rules stg" id="rules"></ol>
-    <div class="folio"><span>Team 11</span><span>7 / 7</span></div>
+    <div class="folio"><span>Team 11</span><span>7 / 8</span></div>
   </article>
+  <article class="sheet rv" id="boarding">
+    <div class="runhead"><span><span class="en">Air traffic control with CrewAI</span><span class="es">Control aéreo con CrewAI</span></span><span><span class="en">Boarding pass</span><span class="es">Tarjeta de embarque</span></span></div>
+    <h2><span class="en">Pick your name and get your boarding pass</span><span class="es">Elige tu nombre y recoge tu tarjeta de embarque</span></h2>
+    <p class="lede"><span class="en">Built live from GitHub: the flight is the issue you have taken, the gate is its crew and the seat is one of that crew's agents. With no issue taken you fly standby, so pick an open seat on the departures board.</span><span class="es">Se genera en directo desde GitHub: el vuelo es la issue que llevas, la puerta es su crew y el asiento es uno de los agentes de esa crew. Si aún no llevas ninguna issue vuelas en standby: coge una plaza libre del panel de salidas.</span></p>
+    <div class="bp-who" id="bpwho" role="group" aria-label="Team member"></div>
+    <div class="bp-card"><canvas id="bpc" width="2000" height="760" role="img"></canvas><a class="bar" id="bpbar" target="_blank" rel="noopener"></a></div>
+    <div class="bp-act">
+      <button class="btn gold" type="button" id="bpdl"><span class="en">Download PNG</span><span class="es">Descargar PNG</span></button>
+      <button class="btn ink" type="button" id="bpcp"><span class="en">Copy link</span><span class="es">Copiar enlace</span></button>
+      <span class="msg" id="bpmsg" aria-live="polite"></span>
+    </div>
+    <div class="folio"><span>Team 11</span><span>8 / 8</span></div>
+  </article>
+
 </main>
 
 <footer>
@@ -1560,12 +1589,145 @@ $("#pass").addEventListener("click", e => {
   });
 });
 
+/* ---------- boarding pass ---------- */
+const TEAM = ["polMarsol", "davifergo", "MRH73", "enricferrera", "hsameer31", "arnaumartinezz"];
+const MS = {T1: ["T1", both("Design", "Diseño"), "22 NOV"], T2: ["T2", both("Flow skeleton", "Esqueleto del flow"), "16 DEC"], Final: ["FIN", both("Final delivery", "Entrega final"), "10 JAN"]};
+const MON_ES = {NOV: "NOV", DEC: "DIC", JAN: "ENE"};
+const hashOf = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+let bpUser = TEAM[0];
+const avatars = {};
+function avatar(login){
+  if (!avatars[login]) avatars[login] = new Promise(res => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => res(im); im.onerror = () => res(null); im.src = `https://avatars.githubusercontent.com/${encodeURIComponent(login)}?s=200`; });
+  return avatars[login];
+}
+function passOf(login){
+  const mine = Object.values(ISS).filter(i => i.as.includes(login));
+  const open = mine.filter(i => i.state !== "closed").sort((a, b) => a.n - b.n);
+  const landed = mine.filter(i => i.state === "closed").length;
+  const i = open[0];
+  if (!i) return {login, landed, standby: true, to: MS.Final, from: MS.T2};
+  const ci = CREWS.findIndex(c => c.iss.includes(i.n));
+  const crew = ci >= 0 ? CREWS[ci] : null;
+  const k = crew ? hashOf(login) % crew.agents.length : 0;
+  const to = MS[i.gate] || MS.Final, from = to === MS.T2 ? MS.T1 : MS.T2;
+  return {login, landed, issue: i, crew, from, to, gate: crew ? crew.code.toUpperCase() : "OPS",
+    seat: crew ? `${ci + 1}${"ABCDEF"[k]}` : "1A", agent: crew ? crew.agents[k] : null, status: statusOf(i)};
+}
+function bars(seed){
+  let h = hashOf(seed), out = [];
+  for (let i = 0; i < 46; i++){ h = (h * 1103515245 + 12345) >>> 0; out.push(1 + (h >>> 16) % 4); }
+  return out;
+}
+const dateOf = d => L === "es" ? d.replace(/[A-Z]{3}/, m => MON_ES[m] || m) : d;
+const PORT = matchMedia("(max-width: 640px)");
+async function drawPass(){
+  const c = $("#bpc"), port = PORT.matches, P = passOf(bpUser), seq = ++drawPass.n;
+  try { await Promise.all(['600 30px "Playfair Display"', '600 12px Montserrat', '700 12px Montserrat', '500 12px "IBM Plex Mono"', '600 12px "IBM Plex Mono"'].map(f => document.fonts.load(f))); } catch (e) {}
+  const img = await avatar(bpUser);
+  if (seq !== drawPass.n) return;
+  const W = port ? 600 : 1000, H = port ? 1000 : 380, RED = "#c8102e", INK = "#1d222b", MUT = "#6b7480", SKY = "#e8f3fb";
+  if (c.width !== W * 2){ c.width = W * 2; c.height = H * 2; }
+  c.parentElement.classList.toggle("port", port);
+  const x = c.getContext("2d");
+  x.setTransform(2, 0, 0, 2, 0, 0); x.clearRect(0, 0, W, H);
+  const LS = v => { if ("letterSpacing" in x) x.letterSpacing = v; };
+  const lab = (t, X, Y, al) => { x.font = port ? '700 13px Montserrat' : '700 9.5px Montserrat'; x.fillStyle = MUT; x.textAlign = al || "left"; LS("1.6px"); x.fillText(t.toUpperCase(), X, Y); LS("0px"); };
+  const txt = (t, X, Y, font, col, al) => { x.font = font; x.fillStyle = col || INK; x.textAlign = al || "left"; x.fillText(t, X, Y); };
+  const fit = (t, w) => { if (x.measureText(t).width <= w) return t; while (t.length > 1 && x.measureText(t + "…").width > w) t = t.slice(0, -1); return t + "…"; };
+  const wrap = (t, w, max) => { const out = []; let line = ""; for (const word of t.split(" ")){ const tt = line ? line + " " + word : word; if (x.measureText(tt).width > w && line){ out.push(line); line = word; } else line = tt; } if (line) out.push(line); if (out.length > max){ out.length = max; out[max - 1] = fit(out[max - 1] + "…", w); } return out; };
+  const T = (en, es) => L === "es" ? es : en;
+  const flight = P.standby ? "T11 ---" : `T11 ${String(P.issue.n).padStart(3, "0")}`;
+  const st = P.standby ? "STANDBY" : tr(STAT[P.status]).toUpperCase();
+  const issueLine = P.standby ? T("No issue taken yet: pick an open seat on the departures board", "Aún sin issue: coge una plaza libre del panel de salidas") : `#${P.issue.n} ${titleOf(P.issue)}`;
+  const seatLine = P.standby ? T("Every crew still has open seats for the final delivery.", "Todas las crews tienen plazas libres para la entrega final.") : P.crew ? T(`Seat of the ${P.agent} · ${P.crew.name} crew`, `Asiento del ${P.agent} · crew ${P.crew.name}`) : T("Flight deck · flow and delivery", "Cabina de mando · flow y entrega");
+  const landed = T(`Team 11 · ${P.landed} flight${P.landed === 1 ? "" : "s"} landed`, `Team 11 · ${P.landed} vuelo${P.landed === 1 ? "" : "s"} aterrizado${P.landed === 1 ? "" : "s"}`);
+  const linkTxt = P.standby ? T("departures board", "panel de salidas") : T(`#${P.issue.n} on GitHub`, `#${P.issue.n} en GitHub`);
+  const logo = (X, Y) => { x.save(); x.translate(X, Y); x.strokeStyle = "#fff"; x.lineWidth = 2.4; x.beginPath(); x.arc(0, 0, 14, 0, Math.PI * 2); x.stroke(); x.fillStyle = "rgba(255,255,255,.45)"; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 14, -Math.PI / 2, -Math.PI / 6); x.closePath(); x.fill(); x.beginPath(); x.moveTo(0, 0); x.lineTo(14 * Math.cos(-Math.PI / 6), 14 * Math.sin(-Math.PI / 6)); x.stroke(); x.fillStyle = "#fff"; x.fillRect(-7.5, 3.5, 5, 5); x.restore(); };
+  const face = (X, Y, s) => { if (img) x.drawImage(img, X, Y, s, s); else { x.fillStyle = SKY; x.fillRect(X, Y, s, s); txt(bpUser.slice(0, 2).toUpperCase(), X + s / 2, Y + s * .64, `600 ${s * .42}px "Playfair Display"`, RED, "center"); } x.strokeStyle = "rgba(0,0,0,.08)"; x.lineWidth = 1; x.strokeRect(X + .5, Y + .5, s - 1, s - 1); };
+  const plane = (X, Y, k) => { x.save(); x.translate(X, Y); x.scale(k, k); x.fillStyle = RED; x.fill(new Path2D(PLANE_D)); x.restore(); };
+  const badge = (X, Y) => { x.font = '700 13px Montserrat'; const w = x.measureText(st).width + 22; x.fillStyle = P.standby ? "#fff" : P.status === "landed" ? "#1e6b45" : RED; x.fillRect(X, Y, w, 26); if (P.standby){ x.strokeStyle = RED; x.lineWidth = 1.5; x.strokeRect(X + .75, Y + .75, w - 1.5, 24.5); } txt(st, X + 11, Y + 18, '700 13px Montserrat', P.standby ? RED : "#fff"); };
+  const code = (X, Y, w, h) => { let bx = X; x.fillStyle = INK; for (const [k, bw] of bars(flight + bpUser).entries()){ const ww = bw * w / 120; if (k % 2 === 0) x.fillRect(bx, Y, ww, h); bx += ww; if (bx > X + w) break; } };
+  const head = H2 => { x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); x.fillStyle = RED; x.fillRect(0, 0, W, H2); logo(36, H2 / 2); txt("Team 11", 62, H2 / 2 + 9, '600 25px "Playfair Display"', "#fff"); };
+  if (!port){
+    head(64);
+    x.fillStyle = SKY; x.fillRect(736, 64, W - 736, H - 64);
+    x.font = '700 11px Montserrat'; x.fillStyle = "#fff"; x.textAlign = "right"; LS("2.4px"); x.fillText(T("BOARDING PASS", "TARJETA DE EMBARQUE"), 706, 37); x.fillText("T11", 972, 37); LS("0px");
+    x.clearRect(728, 0, 16, 10); x.clearRect(728, H - 10, 16, 10);
+    x.strokeStyle = "#c7cfd9"; x.setLineDash([5, 5]); x.lineWidth = 1.4; x.beginPath(); x.moveTo(736, 16); x.lineTo(736, H - 16); x.stroke(); x.setLineDash([]);
+    lab(T("Passenger", "Pasajero"), 32, 96); face(32, 108, 72);
+    x.font = '600 30px "Playfair Display"'; txt(fit(bpUser, 280), 120, 146, '600 30px "Playfair Display"');
+    txt(landed, 120, 170, '500 12px Montserrat', MUT);
+    lab(T("From", "Origen"), 438, 96); lab(T("To", "Destino"), 700, 96, "right");
+    txt(P.from[0], 436, 148, '600 42px "Playfair Display"'); txt(P.to[0], 702, 148, '600 42px "Playfair Display"', INK, "right");
+    txt(tr(P.from[1]), 438, 170, '500 11.5px Montserrat', MUT); txt(tr(P.to[1]), 700, 170, '500 11.5px Montserrat', MUT, "right");
+    x.strokeStyle = "#c7cfd9"; x.setLineDash([3, 5]); x.beginPath(); x.moveTo(510, 132); x.lineTo(626, 132); x.stroke(); x.setLineDash([]); plane(568, 132, 1.5);
+    x.fillStyle = "#e3e8ee"; x.fillRect(32, 196, 672, 1);
+    for (const [l, v, X] of [[T("Flight", "Vuelo"), flight, 32], [T("Gate", "Puerta"), P.standby ? "--" : P.gate, 206], [T("Seat", "Asiento"), P.standby ? "--" : P.seat, 316], [T("Departs", "Salida"), dateOf(P.to[2]), 420]]){ lab(l, X, 222); txt(v, X, 256, '600 27px "IBM Plex Mono"'); }
+    lab(T("Status", "Estado"), 560, 222); badge(560, 236);
+    x.font = '600 14px Montserrat'; txt(fit(issueLine, 672), 32, 300, '600 14px Montserrat');
+    x.font = '500 12.5px Montserrat'; txt(fit(seatLine, 672), 32, 324, '500 12.5px Montserrat', MUT);
+    txt("imas-26-27-projects.github.io/MAS-Practical-Work", 32, 356, '500 10.5px "IBM Plex Mono"', "#9aa3ae");
+    const sx = 760;
+    lab(T("Passenger", "Pasajero"), sx, 96); x.font = '700 15px Montserrat'; txt(fit(bpUser, 212), sx, 118, '700 15px Montserrat');
+    const M = '600 18px "IBM Plex Mono"';
+    lab(T("Flight", "Vuelo"), sx, 148); lab(T("Seat", "Asiento"), sx + 124, 148); txt(flight, sx, 172, M); txt(P.standby ? "--" : P.seat, sx + 124, 172, M);
+    lab(T("Gate", "Puerta"), sx, 200); lab(T("Departs", "Salida"), sx + 124, 200); txt(P.standby ? "--" : P.gate, sx, 224, M); txt(dateOf(P.to[2]), sx + 124, 224, M);
+    code(sx, 250, 212, 64);
+    txt(linkTxt, sx, 334, '600 10.5px Montserrat', MUT);
+  } else {
+    head(80);
+    x.font = '700 11px Montserrat'; x.fillStyle = "#fff"; x.textAlign = "right"; LS("2.4px"); x.fillText(T("BOARDING PASS", "TARJETA DE EMBARQUE"), 564, 45); LS("0px");
+    lab(T("Passenger", "Pasajero"), 40, 124); face(40, 138, 88);
+    x.font = '600 34px "Playfair Display"'; txt(fit(bpUser, 390), 148, 180, '600 34px "Playfair Display"');
+    txt(landed, 148, 206, '500 14px Montserrat', MUT);
+    lab(T("From", "Origen"), 40, 272); lab(T("To", "Destino"), 560, 272, "right");
+    txt(P.from[0], 38, 332, '600 58px "Playfair Display"'); txt(P.to[0], 562, 332, '600 58px "Playfair Display"', INK, "right");
+    txt(tr(P.from[1]), 40, 358, '500 14px Montserrat', MUT); txt(tr(P.to[1]), 560, 358, '500 14px Montserrat', MUT, "right");
+    x.strokeStyle = "#c7cfd9"; x.setLineDash([3, 6]); x.lineWidth = 1.4; x.beginPath(); x.moveTo(200, 312); x.lineTo(400, 312); x.stroke(); x.setLineDash([]); plane(300, 312, 2);
+    x.fillStyle = "#e3e8ee"; x.fillRect(40, 392, 520, 1);
+    const F = '600 32px "IBM Plex Mono"';
+    lab(T("Flight", "Vuelo"), 40, 430); txt(flight, 40, 470, F); lab(T("Gate", "Puerta"), 340, 430); txt(P.standby ? "--" : P.gate, 340, 470, F);
+    lab(T("Seat", "Asiento"), 40, 520); txt(P.standby ? "--" : P.seat, 40, 560, F); lab(T("Departs", "Salida"), 340, 520); txt(dateOf(P.to[2]), 340, 560, F);
+    lab(T("Status", "Estado"), 40, 610); badge(40, 622);
+    x.font = '600 17px Montserrat'; wrap(issueLine, 520, 2).forEach((l, i) => txt(l, 40, 696 + i * 24, '600 17px Montserrat'));
+    x.font = '500 14px Montserrat'; wrap(seatLine, 520, 2).forEach((l, i) => txt(l, 40, 752 + i * 20, '500 14px Montserrat', MUT));
+    x.fillStyle = SKY; x.fillRect(0, 806, W, H - 806);
+    x.clearRect(0, 798, 10, 16); x.clearRect(W - 10, 798, 10, 16);
+    x.strokeStyle = "#c7cfd9"; x.setLineDash([5, 5]); x.lineWidth = 1.4; x.beginPath(); x.moveTo(16, 806); x.lineTo(W - 16, 806); x.stroke(); x.setLineDash([]);
+    code(40, 836, 520, 86);
+    txt(linkTxt, 40, 950, '600 13px Montserrat', MUT);
+    txt("imas-26-27-projects.github.io/MAS-Practical-Work", 40, 976, '500 11.5px "IBM Plex Mono"', "#9aa3ae");
+  }
+  const bar = $("#bpbar");
+  bar.href = P.standby ? "#departures" : `${REPO}/issues/${P.issue.n}`;
+  if (P.standby) bar.removeAttribute("target"); else bar.target = "_blank";
+  bar.setAttribute("aria-label", P.standby ? T("Open the departures board", "Abrir el panel de salidas") : T(`Open issue #${P.issue.n} on GitHub`, `Abrir la issue #${P.issue.n} en GitHub`));
+  c.setAttribute("aria-label", `${T("Boarding pass of", "Tarjeta de embarque de")} ${bpUser}: ${flight}, ${st}`);
+}
+PORT.addEventListener("change", () => drawPass());
+drawPass.n = 0;
+function renderPass(){
+  $("#bpwho").innerHTML = TEAM.map(l => `<button type="button" data-u="${esc(l)}" aria-pressed="${l === bpUser}"><img src="https://avatars.githubusercontent.com/${encodeURIComponent(l)}?s=52" alt="" width="26" height="26" loading="lazy">${esc(l)}</button>`).join("");
+  drawPass();
+}
+$("#bpwho").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; bpUser = b.dataset.u; $("#bpmsg").textContent = ""; renderPass(); });
+$("#bpdl").addEventListener("click", () => {
+  try { $("#bpc").toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `team11-boarding-pass-${bpUser}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, "image/png"); }
+  catch (e) { $("#bpmsg").textContent = L === "es" ? "No se ha podido exportar la imagen." : "The image could not be exported."; }
+});
+$("#bpcp").addEventListener("click", async () => {
+  const u = new URL(location.href); u.search = ""; u.hash = "boarding"; u.searchParams.set("pass", bpUser); u.searchParams.set("lang", L);
+  try { await navigator.clipboard.writeText(u.href); $("#bpmsg").textContent = L === "es" ? "Enlace copiado." : "Link copied."; }
+  catch (e) { $("#bpmsg").textContent = u.href; }
+});
+{ const q = new URLSearchParams(location.search).get("pass"); if (q && TEAM.includes(q)) bpUser = q; }
+
 /* ---------- wiring ---------- */
 function setLang(l, initial){
   L = l === "es" ? "es" : "en";
   document.documentElement.lang = L; document.documentElement.dataset.lang = L;
   $$(".lang button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.set === L)));
-  renderStatic(); render(); radarLang();
+  renderStatic(); render(); radarLang(); renderPass();
   if (current) body.innerHTML = modalHTML(current);
   try { localStorage.setItem("atc-lang", L); } catch (e) {}
   if (!initial){ const u = new URL(location.href); u.searchParams.set("lang", L); history.replaceState(null, "", u); }
@@ -1596,7 +1758,7 @@ setLang(startLang, true); setLive();
 requestAnimationFrame(frame);
 fetch("https://api.github.com/repos/IMAS-26-27-Projects/MAS-Practical-Work/issues?state=all&per_page=100")
   .then(r => r.ok ? r.json() : Promise.reject(r.status))
-  .then(list => { list = list.filter(x => !x.pull_request); if (!list.length) return; loadIssues(list); liveOK = true; setLive(); renderBoard(false); })
+  .then(list => { list = list.filter(x => !x.pull_request); if (!list.length) return; loadIssues(list); liveOK = true; setLive(); renderBoard(false); renderPass(); })
   .catch(() => {});
 }
 </script>
