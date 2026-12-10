@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAS ATC · Team 11 · Project explainer</title>
+<meta name="description" content="How the CrewAI ATC conflict detection and resolution system of Team 11 is built: flow, crews, files, routers, coordination and status.">
+<style>
+  :root {
+    --bg: #0b1220;
+    --panel: #111a2c;
+    --panel-2: #16223a;
+    --line: #24324f;
+    --text: #e6ecf5;
+    --muted: #9aa8c0;
+    --radar: #3ddc97;
+    --radar-dim: #1f6f51;
+    --amber: #f5b84b;
+    --red: #ff6b6b;
+    --blue: #6aa9ff;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 var(--sans);
+  }
+  a { color: var(--blue); }
+  code { font-family: var(--mono); font-size: .88em; background: var(--panel-2); padding: .1em .35em; border-radius: 4px; }
+
+  /* ---------- layout ---------- */
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+  header.hero {
+    position: relative; overflow: hidden;
+    border-bottom: 1px solid var(--line);
+    background: radial-gradient(ellipse at 85% 40%, rgba(61,220,151,.10), transparent 55%), var(--bg);
+  }
+  .hero .wrap { padding-top: 56px; padding-bottom: 48px; position: relative; z-index: 1; }
+  .eyebrow { font: 600 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--radar); }
+  h1 { font-size: clamp(30px, 4.4vw, 46px); line-height: 1.12; margin: 14px 0 14px; max-width: 760px; }
+  .lede { color: var(--muted); font-size: 18px; max-width: 700px; margin: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+  .chip { font: 500 13px/1 var(--mono); padding: 7px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); background: var(--panel); }
+  .chip b { color: var(--text); font-weight: 600; }
+
+  .radar {
+    position: absolute; right: -120px; top: 50%; width: 520px; height: 520px; transform: translateY(-50%);
+    border-radius: 50%; opacity: .55; pointer-events: none;
+    background:
+      repeating-radial-gradient(circle, transparent 0 64px, rgba(61,220,151,.18) 64px 65px),
+      linear-gradient(transparent 49.9%, rgba(61,220,151,.15) 50%, transparent 50.1%),
+      linear-gradient(90deg, transparent 49.9%, rgba(61,220,151,.15) 50%, transparent 50.1%);
+  }
+  .radar::after {
+    content: ""; position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(from 0deg, rgba(61,220,151,.35), transparent 22%);
+    animation: sweep 6s linear infinite;
+  }
+  @keyframes sweep { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .radar::after { animation: none; } }
+
+  nav.toc {
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(11,18,32,.92); backdrop-filter: blur(6px);
+    border-bottom: 1px solid var(--line);
+  }
+  nav.toc .wrap { display: flex; gap: 4px; overflow-x: auto; padding-top: 8px; padding-bottom: 8px; }
+  nav.toc a { white-space: nowrap; color: var(--muted); text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: 6px; }
+  nav.toc a:hover, nav.toc a.active { color: var(--text); background: var(--panel-2); }
+
+  section { padding: 56px 0 8px; scroll-margin-top: 48px; }
+  h2 { font-size: 28px; margin: 0 0 6px; }
+  h2 .num { font: 600 14px var(--mono); color: var(--radar); margin-right: 10px; vertical-align: middle; }
+  .intro { color: var(--muted); max-width: 760px; margin: 0 0 24px; }
+  h3 { font-size: 18px; margin: 28px 0 10px; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  .diagram { overflow-x: auto; text-align: center; }
+  .diagram .mermaid { min-width: 640px; }
+  .caption { color: var(--muted); font-size: 14px; margin-top: 10px; }
+
+  .grid { display: grid; gap: 16px; }
+  .g2 { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  .g3 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+
+  /* ---------- crew cards ---------- */
+  .crew { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .crew header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .crew h4 { margin: 0; font-size: 17px; }
+  .tag { font: 600 11px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 5px 7px; border-radius: 5px; white-space: nowrap; }
+  .tag.mand { color: var(--radar); background: rgba(61,220,151,.12); }
+  .tag.own { color: var(--amber); background: rgba(245,184,75,.12); }
+  .crew p { margin: 0; color: var(--muted); font-size: 14.5px; }
+  .kv { display: grid; grid-template-columns: 72px 1fr; gap: 4px 10px; font-size: 13.5px; }
+  .kv dt { color: var(--muted); font-family: var(--mono); font-size: 12px; padding-top: 2px; }
+  .kv dd { margin: 0; }
+  .agents { display: flex; flex-wrap: wrap; gap: 6px; }
+  .agent { font-size: 13px; padding: 3px 8px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); }
+  .agent.llm::before { content: "◆ "; color: var(--blue); }
+
+  /* ---------- tables ---------- */
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12.5px; text-transform: uppercase; letter-spacing: .06em; }
+  tr:last-child td { border-bottom: 0; }
+
+  table.matrix th:not(:first-child), table.matrix td:not(:first-child) { text-align: center; }
+  table.matrix td small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+  table.matrix td:first-child small { display: inline; margin-left: 4px; }
+  .m { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; font: 700 12px var(--mono); }
+  .m.w { color: var(--bg); background: var(--radar); }
+  .m.r { color: var(--blue); background: rgba(106,169,255,.14); border: 1px solid rgba(106,169,255,.45); }
+  .m.t { color: var(--amber); background: rgba(245,184,75,.12); border: 1px dashed rgba(245,184,75,.6); }
+
+  /* ---------- status ---------- */
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13.5px; color: var(--muted); margin: 12px 0 0; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+  .state { font: 600 12px/1 var(--mono); padding: 4px 7px; border-radius: 5px; white-space: nowrap; }
+  .state.real { color: var(--radar); background: rgba(61,220,151,.12); }
+  .state.ph { color: var(--amber); background: rgba(245,184,75,.12); }
+  .state.plan { color: var(--muted); background: var(--panel-2); }
+
+  /* ---------- mechanisms ---------- */
+  .mech { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .mech h4 { margin: 0 0 4px; font-size: 16px; }
+  .mech .concept { font: 500 12px var(--mono); color: var(--radar); margin-bottom: 8px; }
+  .mech p { margin: 0; color: var(--muted); font-size: 14.5px; }
+  .mech .where { margin-top: 10px; font-size: 13px; color: var(--text); }
+
+  /* ---------- run ---------- */
+  pre.run { margin: 0; font: 13.5px/1.6 var(--mono); color: #cfe9dc; background: #07101c; border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; overflow-x: auto; }
+  .steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+  .steps li { counter-increment: s; position: relative; padding-left: 38px; color: var(--muted); font-size: 14.5px; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 600 12px var(--mono); color: var(--bg); background: var(--radar); }
+  .steps li b { color: var(--text); font-weight: 600; }
+
+  .rules { counter-reset: r; list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+  .rules li { counter-increment: r; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 12px 48px; position: relative; }
+  .rules li::before { content: counter(r); position: absolute; left: 16px; top: 11px; font: 700 18px var(--mono); color: var(--radar); }
+  .rules li span { color: var(--muted); display: block; font-size: 14px; }
+
+  .callout { border-left: 3px solid var(--amber); background: rgba(245,184,75,.06); padding: 12px 16px; border-radius: 0 8px 8px 0; color: var(--text); font-size: 14.5px; margin: 18px 0 0; }
+  .btn { display: inline-block; text-decoration: none; color: var(--bg); background: var(--radar); font-weight: 600; padding: 9px 14px; border-radius: 8px; font-size: 14px; }
+  .btn.ghost { color: var(--text); background: transparent; border: 1px solid var(--line); }
+
+  footer { border-top: 1px solid var(--line); margin-top: 64px; padding: 24px 0 40px; color: var(--muted); font-size: 13.5px; }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="radar" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="eyebrow">IMAS 2026-27 · Team 11 · Project explainer</div>
+    <h1>ATC conflict detection and resolution with CrewAI</h1>
+    <p class="lede">A multi-agent system that reads an air traffic scenario, finds every loss of separation, proposes and verifies resolution manoeuvres, and writes an ATC report. This page explains how it is built and how its agents are coordinated.</p>
+    <div class="chips">
+      <span class="chip"><b>6</b> crews</span>
+      <span class="chip"><b>14</b> agents</span>
+      <span class="chip"><b>2</b> routers</span>
+      <span class="chip"><b>5</b> typed intermediate files</span>
+      <span class="chip">separation <b>5 NM / 1000 ft</b></span>
+      <span class="chip">CrewAI <b>1.15.22</b></span>
+    </div>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Sections">
+  <div class="wrap">
+    <a href="#flow">Flow</a>
+    <a href="#crews">Crews &amp; agents</a>
+    <a href="#files">Files &amp; dependencies</a>
+    <a href="#routing">Routing</a>
+    <a href="#coordination">Coordination</a>
+    <a href="#run">A real run</a>
+    <a href="#status">Status &amp; next steps</a>
+  </div>
+</nav>
+
+<main class="wrap">
+
+  <!-- ============================================================ FLOW -->
+  <section id="flow">
+    <h2><span class="num">01</span>The flow</h2>
+    <p class="intro">Six crews run in a fixed order and pass their results through files. Two routers decide the path: Router 1 skips the resolution crews when there is no conflict, and Router 2 sends rejected manoeuvres back for at most two retries.</p>
+    <div class="panel diagram">
+<pre class="mermaid">
+flowchart TD
+    IN[/"airspace.graphml · aircraft.json · flight_plans.json"/]:::input --> DM[Data Management]:::mand
+    OPT[/"weather · restricted zones · airport constraints<br/>(optional)"/]:::input --> AC
+    DM -->|01| AC[Airspace Constraints]:::own
+    AC -->|01b| SC[Surveillance &amp; Conflict]:::mand
+    SC -->|02| R1{"Router 1<br/>any conflict?"}:::router
+    R1 -->|conflicts_detected| TR[Tactical Resolution]:::mand
+    R1 -->|no_conflicts| RP[Reporting]:::mand
+    TR -->|03| SV[Safety Validation]:::own
+    SV -->|04| R2{"Router 2<br/>all approved?"}:::router
+    R2 -->|"retry_rejected<br/>iteration &lt; 2"| TR
+    R2 -->|all_approved| RP
+    R2 -->|"requires_human_controller<br/>iteration = 2"| RP
+    RP --> OUT[/report.md/]:::input
+    classDef mand fill:#12382b,stroke:#3ddc97,color:#e6ecf5
+    classDef own fill:#3a2d12,stroke:#f5b84b,color:#e6ecf5
+    classDef router fill:#16223a,stroke:#6aa9ff,color:#e6ecf5
+    classDef input fill:#111a2c,stroke:#5b6b88,color:#9aa8c0
+</pre>
+      <div class="legend">
+        <span style="--c:#3ddc97">Mandatory crew (assignment)</span>
+        <span style="--c:#f5b84b">Crew added by the team</span>
+        <span style="--c:#6aa9ff">Router (plain Python, no LLM)</span>
+      </div>
+    </div>
+    <p class="caption">The same flow as drawn by CrewAI itself (<code>crewai flow plot</code>), as delivered in Task 2:</p>
+    <p><a class="btn" href="flow_plot/crewai_flow.html" target="_blank" rel="noopener">Open the interactive CrewAI plot ↗</a></p>
+  </section>
+
+  <!-- ============================================================ CREWS -->
+  <section id="crews">
+    <h2><span class="num">02</span>Crews and agents</h2>
+    <p class="intro">Every agent is inspired by a real role in air traffic management. Crews run their tasks sequentially. Agents marked <span style="color:var(--blue)">◆</span> return a structured output (a Pydantic model) that code checks before it is used.</p>
+
+    <div class="grid g3">
+      <article class="crew">
+        <header><h4>Data Management</h4><span class="tag mand">mandatory</span></header>
+        <p>Validate and normalise the inputs, build the 4D trajectories and mark priority flights (MEDEVAC, 7700…).</p>
+        <div class="agents"><span class="agent">Flight Data Assistant</span><span class="agent">Trajectory Planner</span><span class="agent">Flight Priority Officer</span></div>
+        <dl class="kv"><dt>reads</dt><dd>scenario files</dd><dt>writes</dt><dd><code>01</code></dd><dt>tools</dt><dd><code>ScenarioLoaderTool</code> <code>TrajectoryTool</code> <code>PriorityRulesTool</code></dd></dl>
+      </article>
+
+      <article class="crew">
+        <header><h4>Airspace Constraints</h4><span class="tag own">team</span></header>
+        <p>Turn weather, restricted zones and airport constraints into wind per flight level and constraint zones.</p>
+        <div class="agents"><span class="agent">Weather Data Collector</span><span class="agent">Weather Hazard Analyst</span><span class="agent">Airspace Manager</span></div>
+        <dl class="kv"><dt>reads</dt><dd><code>01</code> + optional inputs</dd><dt>writes</dt><dd><code>01b</code></dd><dt>tools</dt><dd><code>WeatherSnapshotTool</code> <code>WeatherHazardTool</code> <code>AirspaceRestrictionTool</code></dd></dl>
+      </article>
+
+      <article class="crew">
+        <header><h4>Surveillance &amp; Conflict</h4><span class="tag mand">mandatory</span></header>
+        <p>Detect every loss of separation and order the conflicts. Code adds to each conflict the movable aircraft, handling rules and nearby zones.</p>
+        <div class="agents"><span class="agent">Radar Controller</span><span class="agent llm">Conflict Analyst</span></div>
+        <dl class="kv"><dt>reads</dt><dd><code>01</code> <code>01b</code></dd><dt>writes</dt><dd><code>02</code></dd><dt>tools</dt><dd><code>ConflictDetectionTool</code> <code>SeverityTool</code></dd><dt>output</dt><dd><code>ConflictClassifications</code> (ids + labels)</dd></dl>
+      </article>
+
+      <article class="crew">
+        <header><h4>Tactical Resolution</h4><span class="tag mand">mandatory</span></header>
+        <p>The Options Analyst prepares simulated options for each conflict; the Executive Controller only chooses one per conflict, by id.</p>
+        <div class="agents"><span class="agent llm">Resolution Options Analyst</span><span class="agent llm">Executive Controller</span></div>
+        <dl class="kv"><dt>reads</dt><dd><code>02</code> (first attempt) or <code>04</code> (retry)</dd><dt>writes</dt><dd><code>03</code></dd><dt>tools</dt><dd><code>ResolutionOptionsTool</code> <code>ManoeuvreSimulatorTool</code></dd><dt>output</dt><dd><code>OptionsBrief</code> → <code>ManoeuvreChoices</code></dd></dl>
+      </article>
+
+      <article class="crew">
+        <header><h4>Safety Validation</h4><span class="tag own">team</span></header>
+        <p>Re-run the detector on the modified plans and approve or reject each manoeuvre with structured feedback.</p>
+        <div class="agents"><span class="agent">Verification Officer</span><span class="agent llm">ATC Supervisor</span></div>
+        <dl class="kv"><dt>reads</dt><dd><code>01</code> <code>01b</code> <code>02</code> <code>03</code></dd><dt>writes</dt><dd><code>04</code></dd><dt>tools</dt><dd><code>ConflictDetectionTool</code> <code>SeverityTool</code></dd><dt>output</dt><dd><code>SupervisorReviews</code> (decision, reason, suggestion)</dd></dl>
+      </article>
+
+      <article class="crew">
+        <header><h4>Reporting</h4><span class="tag mand">mandatory</span></header>
+        <p>Write the Markdown report and the standard radio instructions for every approved manoeuvre.</p>
+        <div class="agents"><span class="agent">ATC Report Officer</span><span class="agent">Radio Communications Officer</span></div>
+        <dl class="kv"><dt>reads</dt><dd>every previous file</dd><dt>writes</dt><dd><code>report.md</code></dd><dt>tools</dt><dd><code>FileReadTool</code> <code>PhraseologyTool</code></dd></dl>
+      </article>
+    </div>
+
+    <div class="callout"><b>Change after Task 1 (lecturer feedback).</b> One agent in Tactical Resolution had too much to read and decide. We followed option (2), preprocessing: the Resolution Options Analyst prepares the options with a tool, and the Executive Controller only chooses. To avoid moving the overload to the new agent, <code>02</code> and <code>04</code> are self-contained, so Tactical Resolution never reads the raw files.</div>
+  </section>
+
+  <!-- ============================================================ FILES -->
+  <section id="files">
+    <h2><span class="num">03</span>Files and dependencies</h2>
+    <p class="intro">Crews never call each other. Each one reads files and writes exactly one file, validated by a Pydantic model in <code>models.py</code>. The matrix shows who reads and who writes each one.</p>
+
+    <div class="panel table-wrap">
+      <table class="matrix">
+        <thead><tr><th>Crew</th><th>inputs</th><th>01</th><th>01b</th><th>02</th><th>03</th><th>04</th><th>report</th></tr></thead>
+        <tbody>
+          <tr><td>Data Management</td><td><span class="m r">R</span></td><td><span class="m w">W</span></td><td></td><td></td><td></td><td></td><td></td></tr>
+          <tr><td>Airspace Constraints</td><td><span class="m r">R</span><small>optional</small></td><td><span class="m r">R</span></td><td><span class="m w">W</span></td><td></td><td></td><td></td><td></td></tr>
+          <tr><td>Surveillance &amp; Conflict</td><td></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m w">W</span></td><td></td><td></td><td></td></tr>
+          <tr><td>Tactical Resolution <small>agents</small></td><td></td><td></td><td></td><td><span class="m r">R</span><small>attempt 1</small></td><td><span class="m w">W</span></td><td><span class="m r">R</span><small>retry</small></td><td></td></tr>
+          <tr><td>Tactical Resolution <small>options tool</small></td><td></td><td><span class="m t">T</span></td><td><span class="m t">T</span></td><td></td><td><span class="m t">T</span></td><td></td><td></td></tr>
+          <tr><td>Safety Validation</td><td></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m w">W</span></td><td></td></tr>
+          <tr><td>Reporting</td><td></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m w">W</span></td></tr>
+        </tbody>
+      </table>
+      <div class="legend">
+        <span style="--c:#3ddc97">W writes (exactly one file per crew)</span>
+        <span style="--c:#6aa9ff">R reads</span>
+        <span style="--c:#f5b84b">T read by the tool from disk, never by an LLM</span>
+      </div>
+      <p class="caption">Reading the matrix top to bottom gives the order of the flow: every file is written before anyone reads it. Tactical Resolution's agents see only <code>02</code> or <code>04</code>; the numbers they need from <code>01</code>, <code>01b</code> and <code>03</code> reach them through the options tool.</p>
+    </div>
+
+    <h3>The contract of each file</h3>
+    <div class="panel table-wrap">
+      <table>
+        <thead><tr><th>File</th><th>Model</th><th>Written by</th><th>What it holds</th></tr></thead>
+        <tbody>
+          <tr><td><code>01_data_management.json</code></td><td><code>DataManagementOutput</code></td><td>Data Management</td><td>Valid flight plans, 4D trajectories, priority of each aircraft (may it be moved, handling rules), rejected plans with reasons.</td></tr>
+          <tr><td><code>01b_airspace_constraints.json</code></td><td><code>AirspaceConstraintsOutput</code></td><td>Airspace Constraints</td><td>Wind per flight level and constraint zones (weather, restricted, airport) with their time windows.</td></tr>
+          <tr><td><code>02_surveillance.json</code></td><td><code>SurveillanceOutput</code></td><td>Surveillance &amp; Conflict</td><td>Every conflict with its detector numbers, type, severity and order, plus the movable aircraft, handling rules and nearby zones. <b>Self-contained input of Tactical Resolution.</b></td></tr>
+          <tr><td><code>03_tactical_resolution.json</code></td><td><code>TacticalOutput</code></td><td>Tactical Resolution</td><td>One manoeuvre per conflict with the modified flight plan and a rationale. At most one plan per aircraft.</td></tr>
+          <tr><td><code>04_safety_validation.json</code></td><td><code>SafetyValidationOutput</code></td><td>Safety Validation</td><td>Per manoeuvre: decision, reason and suggestion, the conflicts that remain (with context, also new ones) and earlier rejected attempts. <b>Self-contained input of a retry.</b></td></tr>
+          <tr><td><code>report.md</code></td><td>—</td><td>Reporting</td><td>Situation, conflicts, approved manoeuvres with radio instructions, conflicts that require a human controller, rejected plans.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>What the language models are allowed to write</h3>
+    <p class="intro">Rule 3 of the design: numbers come from tools, decisions come from agents. The structured outputs of the agents contain only ids, labels and explanations; code merges them with the facts. A test checks that none of these models has a numeric field.</p>
+    <div class="panel table-wrap">
+      <table>
+        <thead><tr><th>Agent</th><th>Output model</th><th>Contains</th><th>Code turns it into</th></tr></thead>
+        <tbody>
+          <tr><td>Conflict Analyst</td><td><code>ConflictClassifications</code></td><td>conflict id, type, severity, order</td><td>the classified conflicts of <code>02</code></td></tr>
+          <tr><td>Resolution Options Analyst</td><td><code>OptionsBrief</code></td><td>conflict id, shortlisted option ids, feedback, notes</td><td>the brief passed to the Executive Controller (options come from the tool)</td></tr>
+          <tr><td>Executive Controller</td><td><code>ManoeuvreChoices</code></td><td>conflict id, option id, rationale</td><td>the manoeuvres of <code>03</code> (<code>Manoeuvre.from_choice</code>)</td></tr>
+          <tr><td>ATC Supervisor</td><td><code>SupervisorReviews</code></td><td>decision, reason, suggestion</td><td>the self-contained decisions of <code>04</code> (<code>ValidationDecision.from_review</code>)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============================================================ ROUTING -->
+  <section id="routing">
+    <h2><span class="num">04</span>Conditional routing, and why</h2>
+    <p class="intro">Both routers are plain Python methods of the flow (<code>route_on_conflicts</code>, <code>route_on_validation</code>), not agents. Router 1 decides on the detector's output; Router 2 on the supervisor's decisions in <code>04</code>. Counting the retries and enforcing the limit is always code.</p>
+
+    <div class="grid g2">
+      <div class="mech">
+        <h4>Router 1 · after Surveillance</h4>
+        <div class="concept">conflicts_detected · no_conflicts</div>
+        <p>Mandatory in the assignment. With no conflict there is nothing to solve or validate, so two crews (four agents) and their LLM calls are skipped. The decision comes from the detector, never from an LLM.</p>
+      </div>
+      <div class="mech">
+        <h4>Router 2 · after Safety Validation</h4>
+        <div class="concept">all_approved · retry_rejected · requires_human_controller</div>
+        <p>Proposing a manoeuvre and approving it are separate roles, as in real ATC. A manoeuvre can solve its conflict and still create a new one. Router 2 makes sure nothing reaches the report without an independent check, and that a rejection leads to a new proposal, not a dead end.</p>
+      </div>
+    </div>
+
+    <h3>Design choices behind the retry loop</h3>
+    <ol class="steps">
+      <li><b>Only the rejected conflicts are solved again.</b> Approved manoeuvres are kept and checked again together with the new ones.</li>
+      <li><b>A retry needs nothing but <code>04</code>:</b> the conflict, what remains after the rejected manoeuvre, the supervisor's reason and suggestion, and the earlier attempts, so the next proposal can avoid them.</li>
+      <li><b>The limit lives in the flow state</b> (<code>iteration</code> vs <code>MAX_RETRIES = 2</code>): at most three attempts, and no LLM can skip the limit or loop forever.</li>
+      <li><b>After the last retry, a human decides.</b> The conflict is reported as <i>requires human controller</i> with the last manoeuvre and why it was rejected.</li>
+    </ol>
+    <p class="caption">Every branch is tested in <code>tests/test_flow.py</code> without an LLM: no conflicts, approved first time, approved after one retry, flagged at iteration 2.</p>
+  </section>
+
+  <!-- ============================================================ COORDINATION -->
+  <section id="coordination">
+    <h2><span class="num">05</span>Coordination mechanisms</h2>
+    <p class="intro">How the agents work together without talking to each other directly.</p>
+
+    <div class="grid g3">
+      <div class="mech">
+        <h4>Shared files as a blackboard</h4>
+        <div class="concept">blackboard · indirect communication</div>
+        <p>Crews coordinate only through the intermediate files. Each crew can be developed, run and tested alone, and every exchange is inspectable after a run.</p>
+        <div class="where"><span class="state real">implemented</span> <code>output/01…04</code></div>
+      </div>
+      <div class="mech">
+        <h4>Typed contracts</h4>
+        <div class="concept">shared ontology</div>
+        <p>All crews speak the same vocabulary: Pydantic models with explicit units. A malformed output is rejected before the next crew sees it.</p>
+        <div class="where"><span class="state real">implemented</span> <code>models.py</code></div>
+      </div>
+      <div class="mech">
+        <h4>One source of truth</h4>
+        <div class="concept">shared tool · consistency</div>
+        <p>Every separation comes from the same deterministic detector. Agents call the tool; none computes a distance, so no two agents can disagree on the facts.</p>
+        <div class="where"><span class="state real">implemented</span> <code>ConflictDetectionTool</code></div>
+      </div>
+      <div class="mech">
+        <h4>Roles and organisation</h4>
+        <div class="concept">role-based organisation</div>
+        <p>Fourteen roles modelled on real ATM jobs. The Options Analyst prepares and the Executive Controller decides; the controller who proposes is not the one who approves.</p>
+        <div class="where"><span class="state ph">skeleton</span> <code>crews/*/config</code></div>
+      </div>
+      <div class="mech">
+        <h4>Propose, verify, feedback</h4>
+        <div class="concept">iterative refinement · critique loop</div>
+        <p>Tactical Resolution proposes, Safety Validation verifies with the detector and the supervisor explains each rejection; the feedback drives the next proposal.</p>
+        <div class="where"><span class="state real">flow implemented</span> <span class="state ph">agents placeholder</span></div>
+      </div>
+      <div class="mech">
+        <h4>Bounded loop, human escalation</h4>
+        <div class="concept">termination · human in the loop</div>
+        <p>The flow state owns the retry counter. When automation cannot find a safe answer in three attempts, the case is escalated to a human controller.</p>
+        <div class="where"><span class="state real">implemented</span> <code>route_on_validation</code></div>
+      </div>
+    </div>
+
+    <h3>Ideas for later</h3>
+    <div class="grid g2">
+      <div class="mech">
+        <h4>Parallel resolution by clusters</h4>
+        <div class="concept">lecturer's option (1) · task decomposition</div>
+        <p>Conflicts that share no aircraft are independent (connected components). The options tool already groups them, so the flow could run one Tactical Resolution per cluster in parallel. It does not pay off with 2–5 aircraft, but it scales.</p>
+        <div class="where"><span class="state plan">future work</span></div>
+      </div>
+      <div class="mech">
+        <h4>Negotiation between clusters</h4>
+        <div class="concept">negotiation · conflict between plans</div>
+        <p>If a manoeuvre in one cluster creates a conflict with another, the two resolvers would have to agree on who moves (for example by priority or cost), instead of the supervisor rejecting it after the fact.</p>
+        <div class="where"><span class="state plan">future work</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ RUN -->
+  <section id="run">
+    <h2><span class="num">06</span>A real run</h2>
+    <p class="intro">The worked example of the report, <code>sample_conflict</code>, run with the current <code>main</code> (deterministic placeholders, no LLM). This is the unedited <code>report.md</code>.</p>
+    <div class="grid g2">
+      <ol class="steps panel" style="padding:20px 20px 20px 20px">
+        <li><b>Data Management</b> loads AC1 and AC2, both at FL300 on the same airway in opposite directions.</li>
+        <li><b>Surveillance</b> finds a head-on conflict at t = 112.5 s. <b>Router 1</b> → <code>conflicts_detected</code>.</li>
+        <li><b>Tactical Resolution</b> reads <code>02</code> and climbs AC2 to FL320.</li>
+        <li><b>Safety Validation</b> re-runs the detector: 2000 ft vertical, no conflict left. Approved.</li>
+        <li><b>Router 2</b> → <code>all_approved</code> → <b>Reporting</b>.</li>
+      </ol>
+<pre class="run"># ATC Report (placeholder)
+
+- Scenario: `data/scenarios/sample_conflict`
+- Routes taken: `conflicts_detected` -> `all_approved`
+- Attempts of Tactical Resolution: 1
+- Invalid flight plans: 0
+- Conflicts detected: 1
+
+- `AC1-AC2@112.5`: AC1 vs AC2 at t=112.5 s,
+  0.0 NM / 0.0 ft (segments A-B / B-A),
+  head_on, severity medium
+
+- Approved `AC1-AC2@112.5`: AC2 level_change,
+  cruise 32000 ft</pre>
+    </div>
+  </section>
+
+  <!-- ============================================================ STATUS -->
+  <section id="status">
+    <h2><span class="num">07</span>Status and next steps</h2>
+    <p class="intro">What works today, and the order in which the final delivery (10/01/2027) has to be built. Every box is a GitHub issue.</p>
+
+    <div class="panel table-wrap">
+      <table>
+        <thead><tr><th>Component</th><th>State</th><th>Issue</th></tr></thead>
+        <tbody>
+          <tr><td>Deterministic conflict detector and <code>ConflictDetectionTool</code></td><td><span class="state real">done</span></td><td>—</td></tr>
+          <tr><td>Pydantic models of the intermediate files</td><td><span class="state real">done</span></td><td>#30</td></tr>
+          <tr><td>Skeletons of the six crews</td><td><span class="state real">done</span></td><td>#13</td></tr>
+          <tr><td>Second Tactical Resolution agent, self-contained <code>02</code> / <code>04</code></td><td><span class="state real">done</span></td><td>#32</td></tr>
+          <tr><td>Complete flow: both routers, bounded retry loop, runs without an LLM</td><td><span class="state real">done</span></td><td>#31</td></tr>
+          <tr><td>Flow plot and Task 2 ZIP (due 16/12)</td><td><span class="state ph">in progress</span></td><td>#15</td></tr>
+          <tr><td>Custom tools</td><td><span class="state plan">final</span></td><td>#36–#42</td></tr>
+          <tr><td>Full agents and tasks of each crew</td><td><span class="state plan">final</span></td><td>#43–#48</td></tr>
+          <tr><td>Evaluation with the real LLM, report, slides</td><td><span class="state plan">final</span></td><td>#49–#51</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>What blocks what</h3>
+    <div class="panel diagram">
+<pre class="mermaid">
+flowchart LR
+    subgraph DONE["Done"]
+      i30["#30 models"]:::done
+      i13["#13 crew skeletons"]:::done
+      i32["#32 options analyst"]:::done
+    end
+    i35["#35 LLM config"]:::next
+    i33["#33 optional inputs"]:::next
+    i34["#34 own scenarios"]:::todo
+    subgraph TOOLS["Tools"]
+      i36["#36 data tools"]:::next
+      i37["#37 weather and zone tools"]:::todo
+      i38["#38 zone conflicts"]:::next
+      i40["#40 SeverityTool"]:::todo
+      i41["#41 options and simulator"]:::todo
+      i42["#42 PhraseologyTool"]:::next
+    end
+    subgraph CREWS["Full crews"]
+      i43["#43 Data Mgmt"]:::todo
+      i44["#44 Airspace"]:::todo
+      i45["#45 Surveillance"]:::todo
+      i46["#46 Tactical"]:::todo
+      i47["#47 Safety"]:::todo
+      i48["#48 Reporting"]:::todo
+    end
+    i49["#49 evaluation"]:::todo
+    i50["#50 report"]:::todo
+    i51["#51 slides"]:::todo
+
+    i30 --> i33 & i36 & i38 & i42
+    i33 --> i34 & i37
+    i38 --> i40 & i41
+    i32 --> i41
+    i36 --> i43
+    i37 --> i44
+    i40 --> i45 & i47
+    i41 --> i46
+    i42 --> i48
+    i35 -- "every crew" --> CREWS
+    i13 --> CREWS
+    CREWS --> i49
+    i34 --> i49
+    i49 --> i50 --> i51
+
+    classDef done fill:#12382b,stroke:#3ddc97,color:#e6ecf5
+    classDef next fill:#16223a,stroke:#6aa9ff,color:#e6ecf5
+    classDef todo fill:#111a2c,stroke:#5b6b88,color:#9aa8c0
+</pre>
+      <div class="legend">
+        <span style="--c:#3ddc97">Done</span>
+        <span style="--c:#6aa9ff">Can start now (dependencies done)</span>
+        <span style="--c:#5b6b88">Waiting for a dependency</span>
+      </div>
+      <p class="caption">The tools come first: a crew cannot be completed without its tools, and the LLM configuration (#35) and the skeletons (#13) are needed by every crew. #38 (zone conflicts) unlocks both #40 and #41.</p>
+    </div>
+  </section>
+
+  <section id="rules">
+    <h2><span class="num">08</span>The five design rules</h2>
+    <p class="intro">Every decision above follows from these (Task 1 report, Section 3).</p>
+    <ol class="rules">
+      <li>A new crew only for a new step in the flow.<span>An idea that only adds information to an existing step becomes an agent in that crew.</span></li>
+      <li>One detector.<span>No crew checks separations with its own logic.</span></li>
+      <li>Numbers come from tools, decisions come from agents.<span>Language models interpret, prioritise and decide; they never compute or copy a distance.</span></li>
+      <li>Files as the interface.<span>Each crew reads the files of the previous crews and writes one file validated by a Pydantic model.</span></li>
+      <li>Static inputs.<span>Everything is given as files at the start; nothing is downloaded while the system runs.</span></li>
+    </ol>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    Team 11 · Introduction to Multi-Agent Systems, Master in Artificial Intelligence, ETSE-URV, 2026-27 ·
+    <a href="https://github.com/IMAS-26-27-Projects/MAS-Practical-Work">Repository</a> ·
+    Reflects <code>main</code> on 10/12/2026.
+  </div>
+</footer>
+
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: "base",
+    securityLevel: "strict",
+    flowchart: { curve: "basis", htmlLabels: true },
+    themeVariables: {
+      darkMode: true,
+      background: "#111a2c",
+      primaryColor: "#16223a",
+      primaryTextColor: "#e6ecf5",
+      primaryBorderColor: "#5b6b88",
+      lineColor: "#7d8ca8",
+      tertiaryColor: "#0b1220",
+      clusterBkg: "#0e1626",
+      clusterBorder: "#24324f",
+      edgeLabelBackground: "#111a2c",
+      fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
+      fontSize: "14px"
+    }
+  });
+
+  // Highlight the section in view in the sticky nav.
+  const links = [...document.querySelectorAll("nav.toc a")];
+  const io = new IntersectionObserver(entries => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      links.forEach(a => a.classList.toggle("active", a.getAttribute("href") === "#" + e.target.id));
+    }
+  }, { rootMargin: "-45% 0px -50% 0px" });
+  document.querySelectorAll("main section").forEach(s => io.observe(s));
+</script>
+</body>
+</html>
