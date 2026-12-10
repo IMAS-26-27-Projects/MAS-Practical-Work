@@ -1,584 +1,708 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MAS ATC · Team 11 · Project explainer</title>
-<meta name="description" content="How the CrewAI ATC conflict detection and resolution system of Team 11 is built: flow, crews, files, routers, coordination and status.">
+<title>ATC with CrewAI · Team 11</title>
+<meta name="claude:search" content="Project dossier of an air traffic control multi-agent system built with CrewAI, styled like a premium airline brochure with printed pages. Visitors run recorded scenarios through an animated route map of six crews and two routers, read boarding-pass cards for each intermediate file and a departures board of project issues. Available in English and Spanish.">
+<meta name="description" content="How the CrewAI air traffic control system of Team 11 is built, with recorded runs you can replay. English and Spanish.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
-  :root {
-    --bg: #0b1220;
-    --panel: #111a2c;
-    --panel-2: #16223a;
-    --line: #24324f;
-    --text: #e6ecf5;
-    --muted: #9aa8c0;
-    --radar: #3ddc97;
-    --radar-dim: #1f6f51;
-    --amber: #f5b84b;
-    --red: #ff6b6b;
-    --blue: #6aa9ff;
-    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 16px/1.6 var(--sans);
-  }
-  a { color: var(--blue); }
-  code { font-family: var(--mono); font-size: .88em; background: var(--panel-2); padding: .1em .35em; border-radius: 4px; }
+/* VOICE  occasion with the restraint of work: a premium airline's printed dossier
+   IDEA   the project as a flight: crews are stations on a route map, files are boarding passes, issues are departures
+   PICTURE golden-hour cover with the worked example (AC2 climbed 2 000 ft above AC1), then a live route map with a plane token
+   COLOUR pure white sheets on a cool desk, deep navy, refined gold, a single red for rejections
+   TYPE   Cormorant Garamond display + Instrument Sans text + Plex Mono for codes
+   LAYOUT full-bleed cover with title top-left and booking bar on its edge; A4-like sheets below; phone stacks in order */
+:root{color-scheme:light;--desk:#e9edf2;--paper:#fff;--ink:#1d222b;--muted:#5a6370;--rule:#dde2e9;--navy:#0b1f3a;--navy2:#16325a;--gold:#a9844b;--gold-ink:#86662f;--gold-soft:#f4ecdf;--red:#b3122e;--serif:"Cormorant Garamond",Georgia,"Times New Roman",serif;--sans:"Instrument Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--desk);color:var(--ink);font:16.5px/1.6 var(--sans);overflow-x:clip;font-feature-settings:"lnum" 1}
+[data-lang=en] .es,[data-lang=es] .en{display:none!important}
+a{color:var(--navy2)}
+code,.mono{font-family:var(--mono);font-size:.84em}
+code{background:var(--gold-soft);color:var(--navy);padding:.08em .35em;border-radius:4px}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 
-  /* ---------- layout ---------- */
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
-  header.hero {
-    position: relative; overflow: hidden;
-    border-bottom: 1px solid var(--line);
-    background: radial-gradient(ellipse at 85% 40%, rgba(61,220,151,.10), transparent 55%), var(--bg);
-  }
-  .hero .wrap { padding-top: 56px; padding-bottom: 48px; position: relative; z-index: 1; }
-  .eyebrow { font: 600 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--radar); }
-  h1 { font-size: clamp(30px, 4.4vw, 46px); line-height: 1.12; margin: 14px 0 14px; max-width: 760px; }
-  .lede { color: var(--muted); font-size: 18px; max-width: 700px; margin: 0; }
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
-  .chip { font: 500 13px/1 var(--mono); padding: 7px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); background: var(--panel); }
-  .chip b { color: var(--text); font-weight: 600; }
+.nav{position:sticky;top:0;z-index:20;background:var(--navy);color:#fff}
+.nav-in{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:20px;padding:12px max(4vw,16px)}
+.brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font:600 22px/1 var(--serif);white-space:nowrap}
+.brand svg{flex:none}
+.links{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;flex:1}
+.links a{color:#cfd8e6;text-decoration:none;font-size:14.5px;padding:7px 11px;border-radius:6px;white-space:nowrap}
+.links a:hover{color:#fff;background:var(--navy2)}
+.lang{display:flex;border:1px solid var(--gold);border-radius:999px;overflow:hidden;flex:none;margin-left:auto}
+.lang button{background:none;border:0;color:#e8d9bd;padding:6px 12px;font-size:13.5px;font-weight:600}
+.lang button[aria-pressed=true]{background:var(--gold);color:var(--navy)}
 
-  .radar {
-    position: absolute; right: -120px; top: 50%; width: 520px; height: 520px; transform: translateY(-50%);
-    border-radius: 50%; opacity: .55; pointer-events: none;
-    background:
-      repeating-radial-gradient(circle, transparent 0 64px, rgba(61,220,151,.18) 64px 65px),
-      linear-gradient(transparent 49.9%, rgba(61,220,151,.15) 50%, transparent 50.1%),
-      linear-gradient(90deg, transparent 49.9%, rgba(61,220,151,.15) 50%, transparent 50.1%);
-  }
-  .radar::after {
-    content: ""; position: absolute; inset: 0; border-radius: 50%;
-    background: conic-gradient(from 0deg, rgba(61,220,151,.35), transparent 22%);
-    animation: sweep 6s linear infinite;
-  }
-  @keyframes sweep { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .radar::after { animation: none; } }
+.cover{position:relative;min-height:min(92svh,860px);color:#fff;overflow:hidden;background:#0a1a33}
+.cover svg{position:absolute;inset:0;width:100%;height:100%}
+.cover-text{position:relative;max-width:1240px;margin:0 auto;padding:clamp(48px,9vh,110px) max(4vw,16px) 0}
+.cover-text p.kicker{margin:0 0 14px;color:#e8d9bd;font-size:15px}
+.cover h1{font:600 clamp(40px,6.2vw,76px)/1.02 var(--serif);letter-spacing:-.015em;margin:0;max-width:11.5em}
+.cover .sub{max-width:34em;color:#dbe3ee;font-size:clamp(16px,1.4vw,18.5px);margin:20px 0 28px}
+.cta{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:12px 22px;font-weight:600;font-size:15px;text-decoration:none;border:1px solid transparent;transition:transform .15s,box-shadow .15s,background .15s}
+.btn.gold{background:var(--gold);color:var(--navy);box-shadow:0 6px 18px rgba(169,132,75,.35)}
+.btn.gold:hover{transform:translateY(-1px);background:#b8925a}
+.btn.line{border-color:rgba(255,255,255,.55);color:#fff}
+.btn.line:hover{background:rgba(255,255,255,.08)}
+.btn.ink{border-color:var(--rule);color:var(--navy);background:#fff}
+.btn.ink:hover{border-color:var(--gold)}
 
-  nav.toc {
-    position: sticky; top: 0; z-index: 10;
-    background: rgba(11,18,32,.92); backdrop-filter: blur(6px);
-    border-bottom: 1px solid var(--line);
-  }
-  nav.toc .wrap { display: flex; gap: 4px; overflow-x: auto; padding-top: 8px; padding-bottom: 8px; }
-  nav.toc a { white-space: nowrap; color: var(--muted); text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: 6px; }
-  nav.toc a:hover, nav.toc a.active { color: var(--text); background: var(--panel-2); }
+.booking{position:relative;z-index:5;max-width:1080px;margin:-74px auto 0;padding:0 max(3vw,16px)}
+.booking form{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.5fr) auto;gap:14px;align-items:end;padding:18px;border-radius:18px;background:rgba(255,255,255,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.9);box-shadow:0 10px 30px rgba(11,31,58,.18)}
+.field label{display:block;font-size:13px;color:var(--muted);margin:0 0 6px 4px}
+.field select{width:100%;font:16px var(--sans);color:var(--navy);padding:12px 38px 12px 14px;border:1px solid #cbd3de;border-radius:12px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23a9844b' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 14px center;appearance:none}
+.booking .btn{height:48px;justify-content:center}
+.booking .note{margin:10px 6px 0;font-size:13px;color:var(--muted)}
 
-  section { padding: 56px 0 8px; scroll-margin-top: 48px; }
-  h2 { font-size: 28px; margin: 0 0 6px; }
-  h2 .num { font: 600 14px var(--mono); color: var(--radar); margin-right: 10px; vertical-align: middle; }
-  .intro { color: var(--muted); max-width: 760px; margin: 0 0 24px; }
-  h3 { font-size: 18px; margin: 28px 0 10px; }
+.desk{max-width:1120px;margin:0 auto;padding:44px max(3vw,16px) 64px;display:grid;gap:36px}
+.sheet{background:var(--paper);border:1px solid #d6dce4;border-radius:4px;box-shadow:0 1px 2px rgba(11,31,58,.06),0 12px 28px -18px rgba(11,31,58,.25);padding:clamp(22px,5vw,64px);scroll-margin-top:70px}
+.runhead{display:flex;justify-content:space-between;gap:16px;font-size:13px;color:var(--muted);border-bottom:1px solid var(--rule);padding-bottom:10px;margin-bottom:clamp(22px,3vw,38px)}
+.folio{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);border-top:1px solid var(--rule);padding-top:10px;margin-top:clamp(26px,3vw,40px)}
+h2{font:600 clamp(32px,4vw,48px)/1.05 var(--serif);letter-spacing:-.015em;margin:0 0 12px;color:var(--navy);max-width:20em}
+.lede{color:var(--muted);max-width:44em;margin:0 0 26px;font-size:17px}
+h3{font:600 25px/1.15 var(--serif);color:var(--navy);margin:34px 0 12px}
+p{max-width:70ch}
 
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
-  .diagram { overflow-x: auto; text-align: center; }
-  .diagram .mermaid { min-width: 640px; }
-  .caption { color: var(--muted); font-size: 14px; margin-top: 10px; }
+.fig{position:relative;height:300px;margin:8px 0 6px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.fig text{font:13px var(--sans);fill:var(--ink);paint-order:stroke;stroke:#fff;stroke-width:4px}
+.fig .code{font:500 12.5px var(--mono);fill:var(--gold-ink)}
+.fig .elab{font:500 12.5px var(--mono);fill:var(--muted)}
+.trip{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px;margin-top:18px}
+.legs{list-style:none;margin:0;padding:0;border-left:2px solid var(--rule)}
+.legs li{position:relative;padding:8px 0 10px 22px;color:var(--muted);font-size:15px;transition:color .2s}
+.legs li::before{content:"";position:absolute;left:-7px;top:15px;width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid #c3cbd6}
+.legs li b{color:var(--ink);font-weight:600}
+.legs li .t{font:500 12.5px var(--mono);color:var(--gold-ink);margin-right:6px}
+.legs li.done::before{border-color:var(--gold);background:var(--gold)}
+.legs li.now{color:var(--ink)}
+.legs li.now::before{border-color:var(--navy);background:var(--navy);box-shadow:0 0 0 4px rgba(11,31,58,.12)}
+.legs li.rej .d{color:var(--red)}
 
-  .grid { display: grid; gap: 16px; }
-  .g2 { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
-  .g3 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.pass{display:grid;grid-template-columns:minmax(0,1fr) 128px;border-radius:16px;overflow:hidden;border:1px solid #d6dce4;background:#fff}
+.pass-main{padding:20px 22px}
+.pass-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;color:var(--muted);font-size:13px}
+.pass .outcome{font:600 30px/1.05 var(--serif);color:var(--navy);margin:8px 0 14px}
+.pass .outcome.flag{color:var(--red)}
+.pass dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px;margin:0}
+.pass dt{font-size:12.5px;color:var(--muted)}
+.pass dd{margin:2px 0 0;font-weight:600;font-size:15px}
+.stub{background:var(--navy);color:#fff;display:grid;place-items:center;text-align:center;padding:16px 10px;border-left:2px dashed rgba(255,255,255,.35)}
+.stub b{display:block;font:600 44px/1 var(--serif);color:#e8d9bd}
+.stub span{font-size:13px;color:#cfd8e6}
+details.report{margin-top:14px}
+details.report summary{cursor:pointer;color:var(--navy2);font-weight:600;font-size:14.5px}
+pre{margin:10px 0 0;background:#0e1a2c;color:#e5ecf6;border-radius:12px;padding:16px 18px;font:13px/1.6 var(--mono);overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 
-  /* ---------- crew cards ---------- */
-  .crew { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 10px; }
-  .crew header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-  .crew h4 { margin: 0; font-size: 17px; }
-  .tag { font: 600 11px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 5px 7px; border-radius: 5px; white-space: nowrap; }
-  .tag.mand { color: var(--radar); background: rgba(61,220,151,.12); }
-  .tag.own { color: var(--amber); background: rgba(245,184,75,.12); }
-  .crew p { margin: 0; color: var(--muted); font-size: 14.5px; }
-  .kv { display: grid; grid-template-columns: 72px 1fr; gap: 4px 10px; font-size: 13.5px; }
-  .kv dt { color: var(--muted); font-family: var(--mono); font-size: 12px; padding-top: 2px; }
-  .kv dd { margin: 0; }
-  .agents { display: flex; flex-wrap: wrap; gap: 6px; }
-  .agent { font-size: 13px; padding: 3px 8px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); }
-  .agent.llm::before { content: "◆ "; color: var(--blue); }
+.cabins{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(280px,31%);gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 14px;scrollbar-width:thin}
+.cabin{scroll-snap-align:start;background:linear-gradient(160deg,var(--navy2),var(--navy) 60%);color:#fff;border-radius:18px;padding:22px 22px 20px;display:flex;flex-direction:column;gap:12px;position:relative;overflow:hidden;transition:transform .2s}
+.cabin:hover{transform:translateY(-3px)}
+.cabin .writes{position:absolute;right:18px;top:14px;font:600 44px/1 var(--serif);color:rgba(232,217,189,.9)}
+.cabin .tag{font-size:13px;color:#e8d9bd}
+.cabin h4{font:600 28px/1.05 var(--serif);margin:0;max-width:8.5em}
+.cabin p{margin:0;color:#cfd8e6;font-size:14.5px}
+.crew-list{display:flex;flex-direction:column;gap:6px;margin:2px 0}
+.crew-list span{font-size:14.5px;padding:7px 10px;border-radius:9px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)}
+.crew-list span.llm::after{content:" ◆";color:#e8d9bd}
+.cabin dl{display:grid;grid-template-columns:52px minmax(0,1fr);gap:6px 10px;margin:auto 0 0;font-size:13.5px}
+.cabin dt{color:#9fb0c8}
+.cabin dd{margin:0;color:#fff;overflow-wrap:anywhere}
+.cabin code{background:rgba(232,217,189,.14);color:#f1e5cc}
+.scroll-btns{display:flex;gap:8px;justify-content:flex-end;margin:-6px 0 12px}
+.scroll-btns button{width:44px;height:44px;border-radius:50%;border:1px solid var(--rule);background:#fff;color:var(--navy);font-size:18px}
+.scroll-btns button:hover{border-color:var(--gold)}
 
-  /* ---------- tables ---------- */
-  .table-wrap { overflow-x: auto; }
-  table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
-  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: 600; font-size: 12.5px; text-transform: uppercase; letter-spacing: .06em; }
-  tr:last-child td { border-bottom: 0; }
+.passes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.doc{display:grid;grid-template-columns:minmax(0,1fr) 92px;border:1px solid #d6dce4;border-radius:14px;overflow:hidden;background:#fff;transition:border-color .2s,box-shadow .2s}
+.doc:hover{border-color:var(--gold);box-shadow:0 8px 20px -12px rgba(169,132,75,.6)}
+.doc .m{padding:16px 18px}
+.doc .route{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font:500 14px var(--mono);color:var(--navy)}
+.doc .route i{font-style:normal;color:var(--gold)}
+.doc .fname{font:500 13px var(--mono);color:var(--muted);margin:6px 0 8px;overflow-wrap:anywhere}
+.doc p{margin:0;font-size:14.5px}
+.doc .model{margin-top:10px;font-size:13px;color:var(--muted)}
+.doc .s{background:var(--gold-soft);border-left:2px dashed #d9c7a6;display:grid;place-items:center;font:600 34px/1 var(--serif);color:var(--navy)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:13px;color:var(--muted);font-weight:600}
+.matrix td,.matrix th{text-align:center;vertical-align:middle}
+.matrix td:first-child,.matrix th:first-child{text-align:left;white-space:nowrap}
+.matrix .hl{background:#f8f4ec}
+.mk{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:7px;font:600 12.5px var(--mono)}
+.mk.w{background:var(--navy);color:#fff}
+.mk.r{border:1px solid var(--navy2);color:var(--navy2)}
+.mk.t{border:1px dashed var(--gold);color:var(--gold-ink)}
+.mk-note{display:block;font-size:13px;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:13.5px;color:var(--muted);margin-top:12px;align-items:center}
 
-  table.matrix th:not(:first-child), table.matrix td:not(:first-child) { text-align: center; }
-  table.matrix td small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
-  table.matrix td:first-child small { display: inline; margin-left: 4px; }
-  .m { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; font: 700 12px var(--mono); }
-  .m.w { color: var(--bg); background: var(--radar); }
-  .m.r { color: var(--blue); background: rgba(106,169,255,.14); border: 1px solid rgba(106,169,255,.45); }
-  .m.t { color: var(--amber); background: rgba(245,184,75,.12); border: 1px dashed rgba(245,184,75,.6); }
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.router{border-top:2px solid var(--navy);padding-top:14px}
+.router h4{font:600 26px/1.1 var(--serif);color:var(--navy);margin:0 0 8px}
+.labels{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.labels span{font:500 12.5px var(--mono);padding:4px 8px;border-radius:6px;background:var(--gold-soft);color:var(--navy)}
+.labels span.red{background:#f8e5e8;color:var(--red)}
+.choices{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 28px;counter-reset:c}
+.choices li{counter-increment:c;padding-left:40px;position:relative;font-size:15.5px}
+.choices li::before{content:counter(c);position:absolute;left:0;top:-6px;font:600 32px/1 var(--serif);color:var(--gold)}
+.choices b{display:block;color:var(--navy)}
+.try{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+.gloss{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px 28px}
+.gloss h4{font:600 23px/1.1 var(--serif);color:var(--navy);margin:0}
+.gloss .c{font-size:13px;color:var(--gold-ink);margin:4px 0 8px}
+.gloss p{margin:0;font-size:15px}
+.st{display:inline-block;margin-top:10px;font-size:13px;font-weight:600;padding:3px 10px;border-radius:999px}
+.st.ok{background:#e7f2ec;color:#1e6b45}
+.st.sk{background:var(--gold-soft);color:var(--gold-ink)}
+.st.fu{background:#eef1f5;color:var(--muted)}
 
-  /* ---------- status ---------- */
-  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13.5px; color: var(--muted); margin: 12px 0 0; }
-  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
-  .state { font: 600 12px/1 var(--mono); padding: 4px 7px; border-radius: 5px; white-space: nowrap; }
-  .state.real { color: var(--radar); background: rgba(61,220,151,.12); }
-  .state.ph { color: var(--amber); background: rgba(245,184,75,.12); }
-  .state.plan { color: var(--muted); background: var(--panel-2); }
+.board{background:var(--navy);border-radius:16px;padding:14px 16px 8px;color:#fff}
+.board-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:4px 4px 12px}
+.board-head h4{font:600 26px/1 var(--serif);margin:0;color:#e8d9bd}
+.filters{display:flex;gap:6px;flex-wrap:wrap}
+.filters button{background:none;border:1px solid rgba(255,255,255,.25);color:#cfd8e6;border-radius:999px;padding:6px 12px;font-size:13.5px}
+.filters button[aria-pressed=true]{background:#e8d9bd;color:var(--navy);border-color:#e8d9bd}
+.board th{color:#9fb0c8;border-color:rgba(255,255,255,.12)}
+.board td{border-color:rgba(255,255,255,.08);color:#eef2f8}
+.board td.fl{font:500 14px var(--mono);color:#e8d9bd;white-space:nowrap}
+.board td.via{font:500 13px var(--mono);color:#9fb0c8;white-space:nowrap}
+.stat{font-weight:600;font-size:13.5px;white-space:nowrap}
+.stat.landed{color:#8fd1ae}.stat.prog{color:#f0c987}.stat.board{color:#fff}.stat.sched{color:#9fb0c8}
+.stat.board::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#f0c987;margin-right:7px;animation:blink 1.6s infinite}
+@keyframes blink{50%{opacity:.25}}
+.rules{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:18px;counter-reset:r}
+.rules li{counter-increment:r;border-top:1px solid var(--navy);padding-top:12px;font-size:14.5px;color:var(--muted)}
+.rules li::before{content:counter(r);display:block;font:600 36px/1 var(--serif);color:var(--gold);margin-bottom:8px}
+.rules b{display:block;color:var(--navy);font-size:15.5px;margin-bottom:4px}
 
-  /* ---------- mechanisms ---------- */
-  .mech { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
-  .mech h4 { margin: 0 0 4px; font-size: 16px; }
-  .mech .concept { font: 500 12px var(--mono); color: var(--radar); margin-bottom: 8px; }
-  .mech p { margin: 0; color: var(--muted); font-size: 14.5px; }
-  .mech .where { margin-top: 10px; font-size: 13px; color: var(--text); }
+footer{background:var(--navy);color:#cfd8e6;font-size:14px}
+footer .in{max-width:1240px;margin:0 auto;padding:36px max(4vw,16px);display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px}
+footer a{color:#e8d9bd}
+footer code{background:rgba(232,217,189,.14);color:#f1e5cc}
 
-  /* ---------- run ---------- */
-  pre.run { margin: 0; font: 13.5px/1.6 var(--mono); color: #cfe9dc; background: #07101c; border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; overflow-x: auto; }
-  .steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
-  .steps li { counter-increment: s; position: relative; padding-left: 38px; color: var(--muted); font-size: 14.5px; }
-  .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 600 12px var(--mono); color: var(--bg); background: var(--radar); }
-  .steps li b { color: var(--text); font-weight: 600; }
-
-  .rules { counter-reset: r; list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
-  .rules li { counter-increment: r; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 12px 48px; position: relative; }
-  .rules li::before { content: counter(r); position: absolute; left: 16px; top: 11px; font: 700 18px var(--mono); color: var(--radar); }
-  .rules li span { color: var(--muted); display: block; font-size: 14px; }
-
-  .callout { border-left: 3px solid var(--amber); background: rgba(245,184,75,.06); padding: 12px 16px; border-radius: 0 8px 8px 0; color: var(--text); font-size: 14.5px; margin: 18px 0 0; }
-  .btn { display: inline-block; text-decoration: none; color: var(--bg); background: var(--radar); font-weight: 600; padding: 9px 14px; border-radius: 8px; font-size: 14px; }
-  .btn.ghost { color: var(--text); background: transparent; border: 1px solid var(--line); }
-
-  footer { border-top: 1px solid var(--line); margin-top: 64px; padding: 24px 0 40px; color: var(--muted); font-size: 13.5px; }
+@media (max-width:1359px){.cover{min-height:0;display:flex;flex-direction:column;background:#0b1d3a}.cover svg{position:relative;inset:auto;order:2;height:clamp(250px,50vw,470px);flex:none}.cover-text{padding-bottom:8px;width:100%}}
+@media (max-width:900px){.trip,.cols,.passes{grid-template-columns:minmax(0,1fr)}.gloss{grid-template-columns:repeat(2,minmax(0,1fr))}.rules{grid-template-columns:repeat(2,minmax(0,1fr))}.cabins{grid-auto-columns:minmax(270px,46%)}.booking form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.booking .btn{grid-column:1/-1}}
+@media (max-width:600px){.links{display:none}.gloss,.choices,.rules{grid-template-columns:minmax(0,1fr)}.cabins{grid-auto-columns:86%}.booking form{grid-template-columns:minmax(0,1fr)}.pass{grid-template-columns:minmax(0,1fr)}.stub{border-left:0;border-top:2px dashed rgba(255,255,255,.35)}.runhead>span:last-child{display:none}table{font-size:13px}th,td{padding:7px 6px}.board .via{display:none}.doc{grid-template-columns:minmax(0,1fr) 70px}.cover{min-height:640px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}html{scroll-behavior:auto}}
+@media print{.nav,.booking,.cta,.try,.scroll-btns,.filters,footer{display:none}body{background:#fff}.cover{min-height:0;height:100vh}.sheet{box-shadow:none;border:0;break-after:page}.desk{padding:0}.cabins{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body>
 
-<header class="hero">
-  <div class="radar" aria-hidden="true"></div>
-  <div class="wrap">
-    <div class="eyebrow">IMAS 2026-27 · Team 11 · Project explainer</div>
-    <h1>ATC conflict detection and resolution with CrewAI</h1>
-    <p class="lede">A multi-agent system that reads an air traffic scenario, finds every loss of separation, proposes and verifies resolution manoeuvres, and writes an ATC report. This page explains how it is built and how its agents are coordinated.</p>
-    <div class="chips">
-      <span class="chip"><b>6</b> crews</span>
-      <span class="chip"><b>14</b> agents</span>
-      <span class="chip"><b>2</b> routers</span>
-      <span class="chip"><b>5</b> typed intermediate files</span>
-      <span class="chip">separation <b>5 NM / 1000 ft</b></span>
-      <span class="chip">CrewAI <b>1.15.22</b></span>
+<header class="nav">
+  <div class="nav-in">
+    <a class="brand" href="#top" aria-label="Team 11, top of page">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11.5" fill="none" stroke="#a9844b" stroke-width="1.5"/><circle cx="13" cy="13" r="6" fill="none" stroke="#a9844b" stroke-width="1" opacity=".6"/><path d="M5 18 L21 8" stroke="#e8d9bd" stroke-width="1.5"/><circle cx="17.5" cy="10.2" r="2" fill="#e8d9bd"/></svg>
+      Team 11
+    </a>
+    <nav class="links" aria-label="Sections">
+      <a href="#simulator"><span class="en">Run it</span><span class="es">Ejecútalo</span></a>
+      <a href="#crews">Crews</a>
+      <a href="#documents"><span class="en">Documents</span><span class="es">Documentos</span></a>
+      <a href="#routing">Routing</a>
+      <a href="#coordination"><span class="en">Coordination</span><span class="es">Coordinación</span></a>
+      <a href="#departures"><span class="en">Status</span><span class="es">Estado</span></a>
+    </nav>
+    <div class="lang" role="group" aria-label="Language">
+      <button type="button" data-set="en" aria-pressed="true">EN</button>
+      <button type="button" data-set="es" aria-pressed="false">ES</button>
     </div>
   </div>
 </header>
 
-<nav class="toc" aria-label="Sections">
-  <div class="wrap">
-    <a href="#flow">Flow</a>
-    <a href="#crews">Crews &amp; agents</a>
-    <a href="#files">Files &amp; dependencies</a>
-    <a href="#routing">Routing</a>
-    <a href="#coordination">Coordination</a>
-    <a href="#run">A real run</a>
-    <a href="#status">Status &amp; next steps</a>
+<section class="cover" id="top">
+  <svg id="sky" viewBox="0 0 1600 900" preserveAspectRatio="xMaxYMid slice" role="img" aria-label="Two airliners at sunset, AC2 flying 2,000 feet above AC1 in the opposite direction"></svg>
+  <div class="cover-text">
+    <p class="kicker"><span class="en">Project dossier of Team 11, Introduction to Multi-Agent Systems, URV 2026-27</span><span class="es">Dossier del proyecto del Team 11, Introduction to Multi-Agent Systems, URV 2026-27</span></p>
+    <h1><span class="en">How fourteen agents keep two aircraft apart</span><span class="es">Cómo catorce agentes mantienen separados dos aviones</span></h1>
+    <p class="sub"><span class="en">A CrewAI system that reads an air traffic scenario, finds every loss of separation, proposes and verifies manoeuvres, and writes the controller's report. Read how it is built, or run it below.</span><span class="es">Un sistema en CrewAI que lee un escenario de tráfico aéreo, encuentra cada pérdida de separación, propone y verifica maniobras y escribe el informe para el controlador. Lee cómo está hecho o ejecútalo aquí abajo.</span></p>
+    <div class="cta">
+      <a class="btn gold" href="#simulator"><span class="en">Run a scenario</span><span class="es">Ejecutar un escenario</span> →</a>
+      <a class="btn line" href="flow_plot/crewai_flow.html" target="_blank" rel="noopener"><span class="en">CrewAI flow plot</span><span class="es">Plot del flow de CrewAI</span> ↗</a>
+    </div>
   </div>
-</nav>
+</section>
 
-<main class="wrap">
+<div class="booking">
+  <form id="book">
+    <div class="field">
+      <label for="scen"><span class="en">Scenario</span><span class="es">Escenario</span></label>
+      <select id="scen">
+        <option value="sample_conflict">sample_conflict · 1 conflict</option>
+        <option value="sample_conflict_2">sample_conflict_2 · 2 conflicts</option>
+        <option value="sample_no_conflict">sample_no_conflict · 0 conflicts</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="sup">ATC Supervisor</label>
+      <select id="sup"></select>
+    </div>
+    <button class="btn gold" type="submit"><span class="en">Run the flow</span><span class="es">Ejecutar el flow</span></button>
+  </form>
+  <p class="note"><span class="en">Every run was recorded from <code>main</code> on 10/12/2026 with the deterministic placeholders. Forced rejections use the same stub as <code>tests/test_flow.py</code>.</span><span class="es">Cada ejecución se grabó desde <code>main</code> el 10/12/2026 con los placeholders deterministas. Los rechazos forzados usan el mismo stub que <code>tests/test_flow.py</code>.</span></p>
+</div>
 
-  <!-- ============================================================ FLOW -->
-  <section id="flow">
-    <h2><span class="num">01</span>The flow</h2>
-    <p class="intro">Six crews run in a fixed order and pass their results through files. Two routers decide the path: Router 1 skips the resolution crews when there is no conflict, and Router 2 sends rejected manoeuvres back for at most two retries.</p>
-    <div class="panel diagram">
-<pre class="mermaid">
-flowchart TD
-    IN[/"airspace.graphml · aircraft.json · flight_plans.json"/]:::input --> DM[Data Management]:::mand
-    OPT[/"weather · restricted zones · airport constraints<br/>(optional)"/]:::input --> AC
-    DM -->|01| AC[Airspace Constraints]:::own
-    AC -->|01b| SC[Surveillance &amp; Conflict]:::mand
-    SC -->|02| R1{"Router 1<br/>any conflict?"}:::router
-    R1 -->|conflicts_detected| TR[Tactical Resolution]:::mand
-    R1 -->|no_conflicts| RP[Reporting]:::mand
-    TR -->|03| SV[Safety Validation]:::own
-    SV -->|04| R2{"Router 2<br/>all approved?"}:::router
-    R2 -->|"retry_rejected<br/>iteration &lt; 2"| TR
-    R2 -->|all_approved| RP
-    R2 -->|"requires_human_controller<br/>iteration = 2"| RP
-    RP --> OUT[/report.md/]:::input
-    classDef mand fill:#12382b,stroke:#3ddc97,color:#e6ecf5
-    classDef own fill:#3a2d12,stroke:#f5b84b,color:#e6ecf5
-    classDef router fill:#16223a,stroke:#6aa9ff,color:#e6ecf5
-    classDef input fill:#111a2c,stroke:#5b6b88,color:#9aa8c0
-</pre>
-      <div class="legend">
-        <span style="--c:#3ddc97">Mandatory crew (assignment)</span>
-        <span style="--c:#f5b84b">Crew added by the team</span>
-        <span style="--c:#6aa9ff">Router (plain Python, no LLM)</span>
+<main class="desk">
+
+  <article class="sheet" id="simulator">
+    <div class="runhead"><span><span class="en">Air traffic control with CrewAI</span><span class="es">Control aéreo con CrewAI</span></span><span><span class="en">Run it</span><span class="es">Ejecútalo</span></span></div>
+    <h2><span class="en">Follow one scenario through the six crews</span><span class="es">Sigue un escenario a través de las seis crews</span></h2>
+    <p class="lede"><span class="en">Each station is a crew or a router, and each leg carries the file it writes. Choose a scenario and how the supervisor behaves, and the aircraft flies the path the real flow took.</span><span class="es">Cada estación es una crew o un router, y cada tramo lleva el fichero que escribe. Elige un escenario y cómo se comporta el supervisor, y el avión sigue el camino que tomó el flow real.</span></p>
+    <div class="fig" id="map"><svg role="img" aria-label="Route map of the flow"></svg></div>
+    <div class="legend"><span><span class="en">Circles are crews, diamonds are routers, gold legs are the path of this run, dashed legs are the branches.</span><span class="es">Los círculos son crews, los rombos routers, los tramos dorados el camino de esta ejecución y los discontinuos las ramas.</span></span></div>
+    <div class="trip">
+      <ol class="legs" id="legs"></ol>
+      <div>
+        <div class="pass" id="pass"></div>
+        <details class="report"><summary><span class="en">Unedited report.md of this run</span><span class="es">report.md sin editar de esta ejecución</span></summary><pre id="report"></pre></details>
       </div>
     </div>
-    <p class="caption">The same flow as drawn by CrewAI itself (<code>crewai flow plot</code>), as delivered in Task 2:</p>
-    <p><a class="btn" href="flow_plot/crewai_flow.html" target="_blank" rel="noopener">Open the interactive CrewAI plot ↗</a></p>
-  </section>
+    <div class="folio"><span>Team 11</span><span>1 / 6</span></div>
+  </article>
 
-  <!-- ============================================================ CREWS -->
-  <section id="crews">
-    <h2><span class="num">02</span>Crews and agents</h2>
-    <p class="intro">Every agent is inspired by a real role in air traffic management. Crews run their tasks sequentially. Agents marked <span style="color:var(--blue)">◆</span> return a structured output (a Pydantic model) that code checks before it is used.</p>
+  <article class="sheet" id="crews">
+    <div class="runhead"><span><span class="en">Air traffic control with CrewAI</span><span class="es">Control aéreo con CrewAI</span></span><span>Crews</span></div>
+    <h2><span class="en">Six crews, fourteen roles from real air traffic control</span><span class="es">Seis crews y catorce roles del control aéreo real</span></h2>
+    <p class="lede"><span class="en">Four crews are required by the assignment; Airspace Constraints and Safety Validation are our own. Roles marked ◆ return a structured output that code checks before it is used. The large figure is the file each crew writes.</span><span class="es">Cuatro crews las pide el enunciado; Airspace Constraints y Safety Validation son nuestras. Los roles con ◆ devuelven una salida estructurada que el código comprueba antes de usarla. La cifra grande es el fichero que escribe cada crew.</span></p>
+    <div class="scroll-btns"><button type="button" data-dir="-1" aria-label="Previous crews">←</button><button type="button" data-dir="1" aria-label="Next crews">→</button></div>
+    <div class="cabins" id="cabins"></div>
+    <p style="margin-top:18px"><span class="en"><b>After Task 1.</b> The lecturer found the single agent of Tactical Resolution overloaded. We took option (2), preprocessing: the Resolution Options Analyst prepares options with a tool and the Executive Controller only chooses one by id. To avoid moving the overload, <code>02</code> and <code>04</code> are self-contained, so Tactical Resolution never reads the raw files.</span><span class="es"><b>Después de la Task 1.</b> El profesor vio sobrecargado al único agente de Tactical Resolution. Elegimos la opción (2), preprocesar: el Resolution Options Analyst prepara opciones con una tool y el Executive Controller solo elige una por id. Para no trasladar la sobrecarga, <code>02</code> y <code>04</code> son autocontenidos y Tactical Resolution nunca lee los ficheros en bruto.</span></p>
+    <div class="folio"><span>Team 11</span><span>2 / 6</span></div>
+  </article>
 
-    <div class="grid g3">
-      <article class="crew">
-        <header><h4>Data Management</h4><span class="tag mand">mandatory</span></header>
-        <p>Validate and normalise the inputs, build the 4D trajectories and mark priority flights (MEDEVAC, 7700…).</p>
-        <div class="agents"><span class="agent">Flight Data Assistant</span><span class="agent">Trajectory Planner</span><span class="agent">Flight Priority Officer</span></div>
-        <dl class="kv"><dt>reads</dt><dd>scenario files</dd><dt>writes</dt><dd><code>01</code></dd><dt>tools</dt><dd><code>ScenarioLoaderTool</code> <code>TrajectoryTool</code> <code>PriorityRulesTool</code></dd></dl>
-      </article>
+  <article class="sheet" id="documents">
+    <div class="runhead"><span><span class="en">Air traffic control with CrewAI</span><span class="es">Control aéreo con CrewAI</span></span><span><span class="en">Documents</span><span class="es">Documentos</span></span></div>
+    <h2><span class="en">Crews never talk: they exchange typed documents</span><span class="es">Las crews no hablan entre sí: intercambian documentos tipados</span></h2>
+    <p class="lede"><span class="en">Each crew writes exactly one file in <code>output/</code>, validated by a Pydantic model in <code>models.py</code>. A malformed file stops the flow before the next crew reads it.</span><span class="es">Cada crew escribe un único fichero en <code>output/</code>, validado por un modelo Pydantic de <code>models.py</code>. Un fichero mal formado detiene el flow antes de que lo lea la siguiente crew.</span></p>
+    <div class="passes" id="passes"></div>
+    <h3><span class="en">Who reads and who writes each file</span><span class="es">Quién lee y quién escribe cada fichero</span></h3>
+    <div class="scroll"><table class="matrix" id="matrix"></table></div>
+    <div class="legend"><span><span class="mk w">W</span> <span class="en">writes</span><span class="es">escribe</span></span><span><span class="mk r">R</span> <span class="en">reads</span><span class="es">lee</span></span><span><span class="mk t">T</span> <span class="en">read by the options tool from disk, never by an LLM</span><span class="es">lo lee la tool de opciones desde disco, nunca un LLM</span></span></div>
+    <h3><span class="en">What a language model is allowed to write</span><span class="es">Qué puede escribir un modelo de lenguaje</span></h3>
+    <p><span class="en">Rule 3: numbers come from tools, decisions from agents. The agents' outputs hold only ids, labels and explanations; code merges them with the facts, and a test fails if any of these models gets a numeric field.</span><span class="es">Regla 3: los números salen de las tools y las decisiones de los agentes. Las salidas de los agentes solo llevan ids, etiquetas y explicaciones; el código las une con los hechos, y un test falla si alguno de estos modelos tiene un campo numérico.</span></p>
+    <div class="scroll"><table id="llm"></table></div>
+    <div class="folio"><span>Team 11</span><span>3 / 6</span></div>
+  </article>
 
-      <article class="crew">
-        <header><h4>Airspace Constraints</h4><span class="tag own">team</span></header>
-        <p>Turn weather, restricted zones and airport constraints into wind per flight level and constraint zones.</p>
-        <div class="agents"><span class="agent">Weather Data Collector</span><span class="agent">Weather Hazard Analyst</span><span class="agent">Airspace Manager</span></div>
-        <dl class="kv"><dt>reads</dt><dd><code>01</code> + optional inputs</dd><dt>writes</dt><dd><code>01b</code></dd><dt>tools</dt><dd><code>WeatherSnapshotTool</code> <code>WeatherHazardTool</code> <code>AirspaceRestrictionTool</code></dd></dl>
-      </article>
-
-      <article class="crew">
-        <header><h4>Surveillance &amp; Conflict</h4><span class="tag mand">mandatory</span></header>
-        <p>Detect every loss of separation and order the conflicts. Code adds to each conflict the movable aircraft, handling rules and nearby zones.</p>
-        <div class="agents"><span class="agent">Radar Controller</span><span class="agent llm">Conflict Analyst</span></div>
-        <dl class="kv"><dt>reads</dt><dd><code>01</code> <code>01b</code></dd><dt>writes</dt><dd><code>02</code></dd><dt>tools</dt><dd><code>ConflictDetectionTool</code> <code>SeverityTool</code></dd><dt>output</dt><dd><code>ConflictClassifications</code> (ids + labels)</dd></dl>
-      </article>
-
-      <article class="crew">
-        <header><h4>Tactical Resolution</h4><span class="tag mand">mandatory</span></header>
-        <p>The Options Analyst prepares simulated options for each conflict; the Executive Controller only chooses one per conflict, by id.</p>
-        <div class="agents"><span class="agent llm">Resolution Options Analyst</span><span class="agent llm">Executive Controller</span></div>
-        <dl class="kv"><dt>reads</dt><dd><code>02</code> (first attempt) or <code>04</code> (retry)</dd><dt>writes</dt><dd><code>03</code></dd><dt>tools</dt><dd><code>ResolutionOptionsTool</code> <code>ManoeuvreSimulatorTool</code></dd><dt>output</dt><dd><code>OptionsBrief</code> → <code>ManoeuvreChoices</code></dd></dl>
-      </article>
-
-      <article class="crew">
-        <header><h4>Safety Validation</h4><span class="tag own">team</span></header>
-        <p>Re-run the detector on the modified plans and approve or reject each manoeuvre with structured feedback.</p>
-        <div class="agents"><span class="agent">Verification Officer</span><span class="agent llm">ATC Supervisor</span></div>
-        <dl class="kv"><dt>reads</dt><dd><code>01</code> <code>01b</code> <code>02</code> <code>03</code></dd><dt>writes</dt><dd><code>04</code></dd><dt>tools</dt><dd><code>ConflictDetectionTool</code> <code>SeverityTool</code></dd><dt>output</dt><dd><code>SupervisorReviews</code> (decision, reason, suggestion)</dd></dl>
-      </article>
-
-      <article class="crew">
-        <header><h4>Reporting</h4><span class="tag mand">mandatory</span></header>
-        <p>Write the Markdown report and the standard radio instructions for every approved manoeuvre.</p>
-        <div class="agents"><span class="agent">ATC Report Officer</span><span class="agent">Radio Communications Officer</span></div>
-        <dl class="kv"><dt>reads</dt><dd>every previous file</dd><dt>writes</dt><dd><code>report.md</code></dd><dt>tools</dt><dd><code>FileReadTool</code> <code>PhraseologyTool</code></dd></dl>
-      </article>
-    </div>
-
-    <div class="callout"><b>Change after Task 1 (lecturer feedback).</b> One agent in Tactical Resolution had too much to read and decide. We followed option (2), preprocessing: the Resolution Options Analyst prepares the options with a tool, and the Executive Controller only chooses. To avoid moving the overload to the new agent, <code>02</code> and <code>04</code> are self-contained, so Tactical Resolution never reads the raw files.</div>
-  </section>
-
-  <!-- ============================================================ FILES -->
-  <section id="files">
-    <h2><span class="num">03</span>Files and dependencies</h2>
-    <p class="intro">Crews never call each other. Each one reads files and writes exactly one file, validated by a Pydantic model in <code>models.py</code>. The matrix shows who reads and who writes each one.</p>
-
-    <div class="panel table-wrap">
-      <table class="matrix">
-        <thead><tr><th>Crew</th><th>inputs</th><th>01</th><th>01b</th><th>02</th><th>03</th><th>04</th><th>report</th></tr></thead>
-        <tbody>
-          <tr><td>Data Management</td><td><span class="m r">R</span></td><td><span class="m w">W</span></td><td></td><td></td><td></td><td></td><td></td></tr>
-          <tr><td>Airspace Constraints</td><td><span class="m r">R</span><small>optional</small></td><td><span class="m r">R</span></td><td><span class="m w">W</span></td><td></td><td></td><td></td><td></td></tr>
-          <tr><td>Surveillance &amp; Conflict</td><td></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m w">W</span></td><td></td><td></td><td></td></tr>
-          <tr><td>Tactical Resolution <small>agents</small></td><td></td><td></td><td></td><td><span class="m r">R</span><small>attempt 1</small></td><td><span class="m w">W</span></td><td><span class="m r">R</span><small>retry</small></td><td></td></tr>
-          <tr><td>Tactical Resolution <small>options tool</small></td><td></td><td><span class="m t">T</span></td><td><span class="m t">T</span></td><td></td><td><span class="m t">T</span></td><td></td><td></td></tr>
-          <tr><td>Safety Validation</td><td></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m w">W</span></td><td></td></tr>
-          <tr><td>Reporting</td><td></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m r">R</span></td><td><span class="m w">W</span></td></tr>
-        </tbody>
-      </table>
-      <div class="legend">
-        <span style="--c:#3ddc97">W writes (exactly one file per crew)</span>
-        <span style="--c:#6aa9ff">R reads</span>
-        <span style="--c:#f5b84b">T read by the tool from disk, never by an LLM</span>
+  <article class="sheet" id="routing">
+    <div class="runhead"><span><span class="en">Air traffic control with CrewAI</span><span class="es">Control aéreo con CrewAI</span></span><span>Routing</span></div>
+    <h2><span class="en">Two routers decide the path, and code keeps the count</span><span class="es">Dos routers deciden el camino y el código lleva la cuenta</span></h2>
+    <p class="lede"><span class="en">Both routers are plain Python methods of the flow, not agents. Router 1 decides on the detector's output; Router 2 on the supervisor's decisions in <code>04</code>. Counting retries and enforcing the limit is always code.</span><span class="es">Los dos routers son métodos Python del flow, no agentes. Router 1 decide con la salida del detector; Router 2 con las decisiones del supervisor en <code>04</code>. Contar los reintentos y aplicar el límite siempre lo hace el código.</span></p>
+    <div class="cols">
+      <div class="router">
+        <h4>Router 1</h4>
+        <div class="labels"><span>conflicts_detected</span><span>no_conflicts</span></div>
+        <p><span class="en">Required by the assignment, after Surveillance. With no conflict there is nothing to solve or validate, so two crews and four agents are skipped with their LLM calls. The decision comes from the detector, never from an LLM.</span><span class="es">Lo pide el enunciado, después de Surveillance. Sin conflictos no hay nada que resolver ni validar, así que se saltan dos crews y cuatro agentes con sus llamadas al LLM. La decisión sale del detector, nunca de un LLM.</span></p>
       </div>
-      <p class="caption">Reading the matrix top to bottom gives the order of the flow: every file is written before anyone reads it. Tactical Resolution's agents see only <code>02</code> or <code>04</code>; the numbers they need from <code>01</code>, <code>01b</code> and <code>03</code> reach them through the options tool.</p>
-    </div>
-
-    <h3>The contract of each file</h3>
-    <div class="panel table-wrap">
-      <table>
-        <thead><tr><th>File</th><th>Model</th><th>Written by</th><th>What it holds</th></tr></thead>
-        <tbody>
-          <tr><td><code>01_data_management.json</code></td><td><code>DataManagementOutput</code></td><td>Data Management</td><td>Valid flight plans, 4D trajectories, priority of each aircraft (may it be moved, handling rules), rejected plans with reasons.</td></tr>
-          <tr><td><code>01b_airspace_constraints.json</code></td><td><code>AirspaceConstraintsOutput</code></td><td>Airspace Constraints</td><td>Wind per flight level and constraint zones (weather, restricted, airport) with their time windows.</td></tr>
-          <tr><td><code>02_surveillance.json</code></td><td><code>SurveillanceOutput</code></td><td>Surveillance &amp; Conflict</td><td>Every conflict with its detector numbers, type, severity and order, plus the movable aircraft, handling rules and nearby zones. <b>Self-contained input of Tactical Resolution.</b></td></tr>
-          <tr><td><code>03_tactical_resolution.json</code></td><td><code>TacticalOutput</code></td><td>Tactical Resolution</td><td>One manoeuvre per conflict with the modified flight plan and a rationale. At most one plan per aircraft.</td></tr>
-          <tr><td><code>04_safety_validation.json</code></td><td><code>SafetyValidationOutput</code></td><td>Safety Validation</td><td>Per manoeuvre: decision, reason and suggestion, the conflicts that remain (with context, also new ones) and earlier rejected attempts. <b>Self-contained input of a retry.</b></td></tr>
-          <tr><td><code>report.md</code></td><td>—</td><td>Reporting</td><td>Situation, conflicts, approved manoeuvres with radio instructions, conflicts that require a human controller, rejected plans.</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <h3>What the language models are allowed to write</h3>
-    <p class="intro">Rule 3 of the design: numbers come from tools, decisions come from agents. The structured outputs of the agents contain only ids, labels and explanations; code merges them with the facts. A test checks that none of these models has a numeric field.</p>
-    <div class="panel table-wrap">
-      <table>
-        <thead><tr><th>Agent</th><th>Output model</th><th>Contains</th><th>Code turns it into</th></tr></thead>
-        <tbody>
-          <tr><td>Conflict Analyst</td><td><code>ConflictClassifications</code></td><td>conflict id, type, severity, order</td><td>the classified conflicts of <code>02</code></td></tr>
-          <tr><td>Resolution Options Analyst</td><td><code>OptionsBrief</code></td><td>conflict id, shortlisted option ids, feedback, notes</td><td>the brief passed to the Executive Controller (options come from the tool)</td></tr>
-          <tr><td>Executive Controller</td><td><code>ManoeuvreChoices</code></td><td>conflict id, option id, rationale</td><td>the manoeuvres of <code>03</code> (<code>Manoeuvre.from_choice</code>)</td></tr>
-          <tr><td>ATC Supervisor</td><td><code>SupervisorReviews</code></td><td>decision, reason, suggestion</td><td>the self-contained decisions of <code>04</code> (<code>ValidationDecision.from_review</code>)</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <!-- ============================================================ ROUTING -->
-  <section id="routing">
-    <h2><span class="num">04</span>Conditional routing, and why</h2>
-    <p class="intro">Both routers are plain Python methods of the flow (<code>route_on_conflicts</code>, <code>route_on_validation</code>), not agents. Router 1 decides on the detector's output; Router 2 on the supervisor's decisions in <code>04</code>. Counting the retries and enforcing the limit is always code.</p>
-
-    <div class="grid g2">
-      <div class="mech">
-        <h4>Router 1 · after Surveillance</h4>
-        <div class="concept">conflicts_detected · no_conflicts</div>
-        <p>Mandatory in the assignment. With no conflict there is nothing to solve or validate, so two crews (four agents) and their LLM calls are skipped. The decision comes from the detector, never from an LLM.</p>
-      </div>
-      <div class="mech">
-        <h4>Router 2 · after Safety Validation</h4>
-        <div class="concept">all_approved · retry_rejected · requires_human_controller</div>
-        <p>Proposing a manoeuvre and approving it are separate roles, as in real ATC. A manoeuvre can solve its conflict and still create a new one. Router 2 makes sure nothing reaches the report without an independent check, and that a rejection leads to a new proposal, not a dead end.</p>
+      <div class="router">
+        <h4>Router 2</h4>
+        <div class="labels"><span>all_approved</span><span>retry_rejected</span><span class="red">requires_human_controller</span></div>
+        <p><span class="en">After Safety Validation. Proposing a manoeuvre and approving it are separate roles, as in real ATC: a manoeuvre can solve its conflict and still create a new one. Nothing reaches the report unchecked, and a rejection leads to a new proposal, not a dead end.</span><span class="es">Después de Safety Validation. Proponer una maniobra y aprobarla son roles distintos, como en el ATC real: una maniobra puede resolver su conflicto y crear otro. Nada llega al informe sin revisar, y un rechazo lleva a una nueva propuesta, no a un callejón sin salida.</span></p>
       </div>
     </div>
-
-    <h3>Design choices behind the retry loop</h3>
-    <ol class="steps">
-      <li><b>Only the rejected conflicts are solved again.</b> Approved manoeuvres are kept and checked again together with the new ones.</li>
-      <li><b>A retry needs nothing but <code>04</code>:</b> the conflict, what remains after the rejected manoeuvre, the supervisor's reason and suggestion, and the earlier attempts, so the next proposal can avoid them.</li>
-      <li><b>The limit lives in the flow state</b> (<code>iteration</code> vs <code>MAX_RETRIES = 2</code>): at most three attempts, and no LLM can skip the limit or loop forever.</li>
-      <li><b>After the last retry, a human decides.</b> The conflict is reported as <i>requires human controller</i> with the last manoeuvre and why it was rejected.</li>
+    <h3><span class="en">Four choices behind the retry loop</span><span class="es">Cuatro decisiones detrás del bucle de reintento</span></h3>
+    <ol class="choices">
+      <li><b><span class="en">Only rejected conflicts are solved again</span><span class="es">Solo se resuelven de nuevo los rechazados</span></b><span class="en">Approved manoeuvres are kept and checked again with the new ones.</span><span class="es">Las maniobras aprobadas se mantienen y se revisan otra vez junto con las nuevas.</span></li>
+      <li><b><span class="en">A retry needs nothing but 04</span><span class="es">Un reintento solo necesita 04</span></b><span class="en">The conflict, what remains after the rejected manoeuvre, the supervisor's reason and suggestion, and the earlier attempts, so the next proposal can avoid them.</span><span class="es">El conflicto, lo que queda tras la maniobra rechazada, el motivo y la sugerencia del supervisor y los intentos anteriores, para que la siguiente propuesta los pueda evitar.</span></li>
+      <li><b><span class="en">The limit lives in the flow state</span><span class="es">El límite vive en el estado del flow</span></b><span class="en"><code>iteration</code> against <code>MAX_RETRIES = 2</code>: at most three attempts, and no LLM can skip the limit or loop forever.</span><span class="es"><code>iteration</code> contra <code>MAX_RETRIES = 2</code>: como mucho tres intentos, y ningún LLM se puede saltar el límite ni entrar en un bucle infinito.</span></li>
+      <li><b><span class="en">After the last retry, a human decides</span><span class="es">Tras el último reintento decide un humano</span></b><span class="en">The conflict is reported as requires human controller, with the last manoeuvre and why it was rejected.</span><span class="es">El conflicto se reporta como requires human controller, con la última maniobra y el motivo del rechazo.</span></li>
     </ol>
-    <p class="caption">Every branch is tested in <code>tests/test_flow.py</code> without an LLM: no conflicts, approved first time, approved after one retry, flagged at iteration 2.</p>
-  </section>
-
-  <!-- ============================================================ COORDINATION -->
-  <section id="coordination">
-    <h2><span class="num">05</span>Coordination mechanisms</h2>
-    <p class="intro">How the agents work together without talking to each other directly.</p>
-
-    <div class="grid g3">
-      <div class="mech">
-        <h4>Shared files as a blackboard</h4>
-        <div class="concept">blackboard · indirect communication</div>
-        <p>Crews coordinate only through the intermediate files. Each crew can be developed, run and tested alone, and every exchange is inspectable after a run.</p>
-        <div class="where"><span class="state real">implemented</span> <code>output/01…04</code></div>
-      </div>
-      <div class="mech">
-        <h4>Typed contracts</h4>
-        <div class="concept">shared ontology</div>
-        <p>All crews speak the same vocabulary: Pydantic models with explicit units. A malformed output is rejected before the next crew sees it.</p>
-        <div class="where"><span class="state real">implemented</span> <code>models.py</code></div>
-      </div>
-      <div class="mech">
-        <h4>One source of truth</h4>
-        <div class="concept">shared tool · consistency</div>
-        <p>Every separation comes from the same deterministic detector. Agents call the tool; none computes a distance, so no two agents can disagree on the facts.</p>
-        <div class="where"><span class="state real">implemented</span> <code>ConflictDetectionTool</code></div>
-      </div>
-      <div class="mech">
-        <h4>Roles and organisation</h4>
-        <div class="concept">role-based organisation</div>
-        <p>Fourteen roles modelled on real ATM jobs. The Options Analyst prepares and the Executive Controller decides; the controller who proposes is not the one who approves.</p>
-        <div class="where"><span class="state ph">skeleton</span> <code>crews/*/config</code></div>
-      </div>
-      <div class="mech">
-        <h4>Propose, verify, feedback</h4>
-        <div class="concept">iterative refinement · critique loop</div>
-        <p>Tactical Resolution proposes, Safety Validation verifies with the detector and the supervisor explains each rejection; the feedback drives the next proposal.</p>
-        <div class="where"><span class="state real">flow implemented</span> <span class="state ph">agents placeholder</span></div>
-      </div>
-      <div class="mech">
-        <h4>Bounded loop, human escalation</h4>
-        <div class="concept">termination · human in the loop</div>
-        <p>The flow state owns the retry counter. When automation cannot find a safe answer in three attempts, the case is escalated to a human controller.</p>
-        <div class="where"><span class="state real">implemented</span> <code>route_on_validation</code></div>
-      </div>
+    <div class="try">
+      <button class="btn ink" type="button" data-run="sample_conflict|once"><span class="en">See one retry</span><span class="es">Ver un reintento</span> ↑</button>
+      <button class="btn ink" type="button" data-run="sample_conflict|always"><span class="en">See the escalation to a human</span><span class="es">Ver el paso a un humano</span> ↑</button>
+      <button class="btn ink" type="button" data-run="sample_no_conflict|placeholder"><span class="en">See Router 1 skip two crews</span><span class="es">Ver cómo Router 1 se salta dos crews</span> ↑</button>
     </div>
+    <p style="margin-top:18px;color:var(--muted);font-size:14.5px"><span class="en">Every branch is tested without an LLM in <code>tests/test_flow.py</code>.</span><span class="es">Cada rama está testeada sin LLM en <code>tests/test_flow.py</code>.</span></p>
+    <div class="folio"><span>Team 11</span><span>4 / 6</span></div>
+  </article>
 
-    <h3>Ideas for later</h3>
-    <div class="grid g2">
-      <div class="mech">
-        <h4>Parallel resolution by clusters</h4>
-        <div class="concept">lecturer's option (1) · task decomposition</div>
-        <p>Conflicts that share no aircraft are independent (connected components). The options tool already groups them, so the flow could run one Tactical Resolution per cluster in parallel. It does not pay off with 2–5 aircraft, but it scales.</p>
-        <div class="where"><span class="state plan">future work</span></div>
+  <article class="sheet" id="coordination">
+    <div class="runhead"><span><span class="en">Air traffic control with CrewAI</span><span class="es">Control aéreo con CrewAI</span></span><span><span class="en">Coordination</span><span class="es">Coordinación</span></span></div>
+    <h2><span class="en">How the agents coordinate without talking to each other</span><span class="es">Cómo se coordinan los agentes sin hablar entre ellos</span></h2>
+    <p class="lede"><span class="en">Six mechanisms and where each one lives today. The two ideas at the end answer the lecturer's option (1).</span><span class="es">Seis mecanismos y dónde está cada uno hoy. Las dos ideas del final responden a la opción (1) del profesor.</span></p>
+    <div class="gloss" id="gloss"></div>
+    <h3><span class="en">Next</span><span class="es">Lo siguiente</span></h3>
+    <div class="gloss" id="gloss-next"></div>
+    <div class="folio"><span>Team 11</span><span>5 / 6</span></div>
+  </article>
+
+  <article class="sheet" id="departures">
+    <div class="runhead"><span><span class="en">Air traffic control with CrewAI</span><span class="es">Control aéreo con CrewAI</span></span><span><span class="en">Status</span><span class="es">Estado</span></span></div>
+    <h2><span class="en">Task 2 is built; the final delivery starts with the tools</span><span class="es">La Task 2 está hecha; la entrega final empieza por las tools</span></h2>
+    <p class="lede"><span class="en">Every row is a GitHub issue. A flight is boarding when everything it depends on has landed: the crews wait for their tools, and every crew waits for the LLM configuration (#35).</span><span class="es">Cada fila es una issue de GitHub. Un vuelo embarca cuando todo aquello de lo que depende ha aterrizado: las crews esperan a sus tools, y todas esperan a la configuración del LLM (#35).</span></p>
+    <div class="board">
+      <div class="board-head">
+        <h4><span class="en">Departures</span><span class="es">Salidas</span></h4>
+        <div class="filters" id="filters"></div>
       </div>
-      <div class="mech">
-        <h4>Negotiation between clusters</h4>
-        <div class="concept">negotiation · conflict between plans</div>
-        <p>If a manoeuvre in one cluster creates a conflict with another, the two resolvers would have to agree on who moves (for example by priority or cost), instead of the supervisor rejecting it after the fact.</p>
-        <div class="where"><span class="state plan">future work</span></div>
-      </div>
+      <div class="scroll"><table id="deps"></table></div>
     </div>
-  </section>
-
-  <!-- ============================================================ RUN -->
-  <section id="run">
-    <h2><span class="num">06</span>A real run</h2>
-    <p class="intro">The worked example of the report, <code>sample_conflict</code>, run with the current <code>main</code> (deterministic placeholders, no LLM). This is the unedited <code>report.md</code>.</p>
-    <div class="grid g2">
-      <ol class="steps panel" style="padding:20px 20px 20px 20px">
-        <li><b>Data Management</b> loads AC1 and AC2, both at FL300 on the same airway in opposite directions.</li>
-        <li><b>Surveillance</b> finds a head-on conflict at t = 112.5 s. <b>Router 1</b> → <code>conflicts_detected</code>.</li>
-        <li><b>Tactical Resolution</b> reads <code>02</code> and climbs AC2 to FL320.</li>
-        <li><b>Safety Validation</b> re-runs the detector: 2000 ft vertical, no conflict left. Approved.</li>
-        <li><b>Router 2</b> → <code>all_approved</code> → <b>Reporting</b>.</li>
-      </ol>
-<pre class="run"># ATC Report (placeholder)
-
-- Scenario: `data/scenarios/sample_conflict`
-- Routes taken: `conflicts_detected` -> `all_approved`
-- Attempts of Tactical Resolution: 1
-- Invalid flight plans: 0
-- Conflicts detected: 1
-
-- `AC1-AC2@112.5`: AC1 vs AC2 at t=112.5 s,
-  0.0 NM / 0.0 ft (segments A-B / B-A),
-  head_on, severity medium
-
-- Approved `AC1-AC2@112.5`: AC2 level_change,
-  cruise 32000 ft</pre>
-    </div>
-  </section>
-
-  <!-- ============================================================ STATUS -->
-  <section id="status">
-    <h2><span class="num">07</span>Status and next steps</h2>
-    <p class="intro">What works today, and the order in which the final delivery (10/01/2027) has to be built. Every box is a GitHub issue.</p>
-
-    <div class="panel table-wrap">
-      <table>
-        <thead><tr><th>Component</th><th>State</th><th>Issue</th></tr></thead>
-        <tbody>
-          <tr><td>Deterministic conflict detector and <code>ConflictDetectionTool</code></td><td><span class="state real">done</span></td><td>—</td></tr>
-          <tr><td>Pydantic models of the intermediate files</td><td><span class="state real">done</span></td><td>#30</td></tr>
-          <tr><td>Skeletons of the six crews</td><td><span class="state real">done</span></td><td>#13</td></tr>
-          <tr><td>Second Tactical Resolution agent, self-contained <code>02</code> / <code>04</code></td><td><span class="state real">done</span></td><td>#32</td></tr>
-          <tr><td>Complete flow: both routers, bounded retry loop, runs without an LLM</td><td><span class="state real">done</span></td><td>#31</td></tr>
-          <tr><td>Flow plot and Task 2 ZIP (due 16/12)</td><td><span class="state ph">in progress</span></td><td>#15</td></tr>
-          <tr><td>Custom tools</td><td><span class="state plan">final</span></td><td>#36–#42</td></tr>
-          <tr><td>Full agents and tasks of each crew</td><td><span class="state plan">final</span></td><td>#43–#48</td></tr>
-          <tr><td>Evaluation with the real LLM, report, slides</td><td><span class="state plan">final</span></td><td>#49–#51</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <h3>What blocks what</h3>
-    <div class="panel diagram">
-<pre class="mermaid">
-flowchart LR
-    subgraph DONE["Done"]
-      i30["#30 models"]:::done
-      i13["#13 crew skeletons"]:::done
-      i32["#32 options analyst"]:::done
-    end
-    i35["#35 LLM config"]:::next
-    i33["#33 optional inputs"]:::next
-    i34["#34 own scenarios"]:::todo
-    subgraph TOOLS["Tools"]
-      i36["#36 data tools"]:::next
-      i37["#37 weather and zone tools"]:::todo
-      i38["#38 zone conflicts"]:::next
-      i40["#40 SeverityTool"]:::todo
-      i41["#41 options and simulator"]:::todo
-      i42["#42 PhraseologyTool"]:::next
-    end
-    subgraph CREWS["Full crews"]
-      i43["#43 Data Mgmt"]:::todo
-      i44["#44 Airspace"]:::todo
-      i45["#45 Surveillance"]:::todo
-      i46["#46 Tactical"]:::todo
-      i47["#47 Safety"]:::todo
-      i48["#48 Reporting"]:::todo
-    end
-    i49["#49 evaluation"]:::todo
-    i50["#50 report"]:::todo
-    i51["#51 slides"]:::todo
-
-    i30 --> i33 & i36 & i38 & i42
-    i33 --> i34 & i37
-    i38 --> i40 & i41
-    i32 --> i41
-    i36 --> i43
-    i37 --> i44
-    i40 --> i45 & i47
-    i41 --> i46
-    i42 --> i48
-    i35 -- "every crew" --> CREWS
-    i13 --> CREWS
-    CREWS --> i49
-    i34 --> i49
-    i49 --> i50 --> i51
-
-    classDef done fill:#12382b,stroke:#3ddc97,color:#e6ecf5
-    classDef next fill:#16223a,stroke:#6aa9ff,color:#e6ecf5
-    classDef todo fill:#111a2c,stroke:#5b6b88,color:#9aa8c0
-</pre>
-      <div class="legend">
-        <span style="--c:#3ddc97">Done</span>
-        <span style="--c:#6aa9ff">Can start now (dependencies done)</span>
-        <span style="--c:#5b6b88">Waiting for a dependency</span>
-      </div>
-      <p class="caption">The tools come first: a crew cannot be completed without its tools, and the LLM configuration (#35) and the skeletons (#13) are needed by every crew. #38 (zone conflicts) unlocks both #40 and #41.</p>
-    </div>
-  </section>
-
-  <section id="rules">
-    <h2><span class="num">08</span>The five design rules</h2>
-    <p class="intro">Every decision above follows from these (Task 1 report, Section 3).</p>
-    <ol class="rules">
-      <li>A new crew only for a new step in the flow.<span>An idea that only adds information to an existing step becomes an agent in that crew.</span></li>
-      <li>One detector.<span>No crew checks separations with its own logic.</span></li>
-      <li>Numbers come from tools, decisions come from agents.<span>Language models interpret, prioritise and decide; they never compute or copy a distance.</span></li>
-      <li>Files as the interface.<span>Each crew reads the files of the previous crews and writes one file validated by a Pydantic model.</span></li>
-      <li>Static inputs.<span>Everything is given as files at the start; nothing is downloaded while the system runs.</span></li>
-    </ol>
-  </section>
-
+    <h3><span class="en">Five rules behind every decision</span><span class="es">Cinco reglas detrás de cada decisión</span></h3>
+    <ol class="rules" id="rules"></ol>
+    <div class="folio"><span>Team 11</span><span>6 / 6</span></div>
+  </article>
 </main>
 
 <footer>
-  <div class="wrap">
-    Team 11 · Introduction to Multi-Agent Systems, Master in Artificial Intelligence, ETSE-URV, 2026-27 ·
-    <a href="https://github.com/IMAS-26-27-Projects/MAS-Practical-Work">Repository</a> ·
-    Reflects <code>main</code> on 10/12/2026.
+  <div class="in">
+    <span><span class="en">Team 11 · Introduction to Multi-Agent Systems, Master in Artificial Intelligence, URV 2026-27. Reflects <code>main</code> on 10/12/2026.</span><span class="es">Team 11 · Introduction to Multi-Agent Systems, Máster en Inteligencia Artificial, URV 2026-27. Refleja <code>main</code> a 10/12/2026.</span></span>
+    <span><a href="https://github.com/IMAS-26-27-Projects/MAS-Practical-Work"><span class="en">Repository</span><span class="es">Repositorio</span></a> · <a href="flow_plot/crewai_flow.html">CrewAI plot</a> · <a href="#" id="print"><span class="en">Print as PDF</span><span class="es">Imprimir en PDF</span></a></span>
   </div>
 </footer>
 
-<script type="module">
-  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
-  mermaid.initialize({
-    startOnLoad: true,
-    theme: "base",
-    securityLevel: "strict",
-    flowchart: { curve: "basis", htmlLabels: true },
-    themeVariables: {
-      darkMode: true,
-      background: "#111a2c",
-      primaryColor: "#16223a",
-      primaryTextColor: "#e6ecf5",
-      primaryBorderColor: "#5b6b88",
-      lineColor: "#7d8ca8",
-      tertiaryColor: "#0b1220",
-      clusterBkg: "#0e1626",
-      clusterBorder: "#24324f",
-      edgeLabelBackground: "#111a2c",
-      fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
-      fontSize: "14px"
-    }
-  });
+<script>
+{
+const RUNS = {"sample_conflict|placeholder":{"routes":["conflicts_detected","all_approved"],"inputs":["02_surveillance.json"],"flagged":[],"conflicts":[{"id":"AC1-AC2@112.5","type":"head_on","severity":"medium","t":112.5}],"aircraft":{"AC1":30000.0,"AC2":30000.0},"attempts":[[{"conflict":"AC1-AC2@112.5","aircraft":"AC2","type":"level_change","level_ft":32000.0,"decision":"approved"}]],"report":"# ATC Report (placeholder)\n\n- Scenario: `data/scenarios/sample_conflict`\n- Routes taken: `conflicts_detected` -> `all_approved`\n- Attempts of Tactical Resolution: 1\n- Invalid flight plans: 0\n- Conflicts detected: 1\n\n- `AC1-AC2@112.5`: AC1 vs AC2 at t=112.5 s, 0.0 NM / 0.0 ft (segments A-B / B-A), head_on, severity medium\n\n- Approved `AC1-AC2@112.5`: AC2 level_change, cruise 32000 ft\n"},"sample_conflict|once":{"routes":["conflicts_detected","retry_rejected","all_approved"],"inputs":["02_surveillance.json","04_safety_validation.json"],"flagged":[],"conflicts":[{"id":"AC1-AC2@112.5","type":"head_on","severity":"medium","t":112.5}],"aircraft":{"AC1":30000.0,"AC2":30000.0},"attempts":[[{"conflict":"AC1-AC2@112.5","aircraft":"AC2","type":"level_change","level_ft":32000.0,"decision":"rejected"}],[{"conflict":"AC1-AC2@112.5","aircraft":"AC2","type":"level_change","level_ft":28000.0,"decision":"approved"}]],"report":"# ATC Report (placeholder)\n\n- Scenario: `data/scenarios/sample_conflict`\n- Routes taken: `conflicts_detected` -> `retry_rejected` -> `all_approved`\n- Attempts of Tactical Resolution: 2\n- Invalid flight plans: 0\n- Conflicts detected: 1\n\n- `AC1-AC2@112.5`: AC1 vs AC2 at t=112.5 s, 0.0 NM / 0.0 ft (segments A-B / B-A), head_on, severity medium\n\n- Approved `AC1-AC2@112.5`: AC2 level_change, cruise 28000 ft\n"},"sample_conflict|always":{"routes":["conflicts_detected","retry_rejected","retry_rejected","requires_human_controller"],"inputs":["02_surveillance.json","04_safety_validation.json","04_safety_validation.json"],"flagged":["AC1-AC2@112.5"],"conflicts":[{"id":"AC1-AC2@112.5","type":"head_on","severity":"medium","t":112.5}],"aircraft":{"AC1":30000.0,"AC2":30000.0},"attempts":[[{"conflict":"AC1-AC2@112.5","aircraft":"AC2","type":"level_change","level_ft":32000.0,"decision":"rejected"}],[{"conflict":"AC1-AC2@112.5","aircraft":"AC2","type":"level_change","level_ft":28000.0,"decision":"rejected"}],[{"conflict":"AC1-AC2@112.5","aircraft":"AC2","type":"level_change","level_ft":34000.0,"decision":"rejected"}]],"report":"# ATC Report (placeholder)\n\n- Scenario: `data/scenarios/sample_conflict`\n- Routes taken: `conflicts_detected` -> `retry_rejected` -> `retry_rejected` -> `requires_human_controller`\n- Attempts of Tactical Resolution: 3\n- Invalid flight plans: 0\n- Conflicts detected: 1\n\n- `AC1-AC2@112.5`: AC1 vs AC2 at t=112.5 s, 0.0 NM / 0.0 ft (segments A-B / B-A), head_on, severity medium\n\n- **Requires human controller** `AC1-AC2@112.5`: last manoeuvre AC2 level_change, rejected because: Forced rejection (test stub) (3 attempts)\n"},"sample_conflict_2|placeholder":{"routes":["conflicts_detected","all_approved"],"inputs":["02_surveillance.json"],"flagged":[],"conflicts":[{"id":"AC1-AC2@112.5","type":"head_on","severity":"medium","t":112.5},{"id":"AC1-AC2@337.5","type":"head_on","severity":"medium","t":337.5}],"aircraft":{"AC1":30000.0,"AC2":30000.0},"attempts":[[{"conflict":"AC1-AC2@112.5","aircraft":"AC2","type":"level_change","level_ft":32000.0,"decision":"approved"},{"conflict":"AC1-AC2@337.5","aircraft":"AC2","type":"level_change","level_ft":32000.0,"decision":"approved"}]],"report":"# ATC Report (placeholder)\n\n- Scenario: `data/scenarios/sample_conflict_2`\n- Routes taken: `conflicts_detected` -> `all_approved`\n- Attempts of Tactical Resolution: 1\n- Invalid flight plans: 0\n- Conflicts detected: 2\n\n- `AC1-AC2@112.5`: AC1 vs AC2 at t=112.5 s, 0.0 NM / 0.0 ft (segments A-B / B-A), head_on, severity medium\n- `AC1-AC2@337.5`: AC1 vs AC2 at t=337.5 s, 0.0 NM / 0.0 ft (segments B-A / A-B), head_on, severity medium\n\n- Approved `AC1-AC2@112.5`: AC2 level_change, cruise 32000 ft\n- Approved `AC1-AC2@337.5`: AC2 level_change, cruise 32000 ft\n"},"sample_conflict_2|once":{"routes":["conflicts_detected","retry_rejected","all_approved"],"inputs":["02_surveillance.json","04_safety_validation.json"],"flagged":[],"conflicts":[{"id":"AC1-AC2@112.5","type":"head_on","severity":"medium","t":112.5},{"id":"AC1-AC2@337.5","type":"head_on","severity":"medium","t":337.5}],"aircraft":{"AC1":30000.0,"AC2":30000.0},"attempts":[[{"conflict":"AC1-AC2@112.5","aircraft":"AC2","type":"level_change","level_ft":32000.0,"decision":"rejected"},{"conflict":"AC1-AC2@337.5","aircraft":"AC2","type":"level_change","level_ft":32000.0,"decision":"rejected"}],[{"conflict":"AC1-AC2@112.5","aircraft":"AC2","type":"level_change","level_ft":28000.0,"decision":"approved"},{"conflict":"AC1-AC2@337.5","aircraft":"AC2","type":"level_change","level_ft":28000.0,"decision":"approved"}]],"report":"# ATC Report (placeholder)\n\n- Scenario: `data/scenarios/sample_conflict_2`\n- Routes taken: `conflicts_detected` -> `retry_rejected` -> `all_approved`\n- Attempts of Tactical Resolution: 2\n- Invalid flight plans: 0\n- Conflicts detected: 2\n\n- `AC1-AC2@112.5`: AC1 vs AC2 at t=112.5 s, 0.0 NM / 0.0 ft (segments A-B / B-A), head_on, severity medium\n- `AC1-AC2@337.5`: AC1 vs AC2 at t=337.5 s, 0.0 NM / 0.0 ft (segments B-A / A-B), head_on, severity medium\n\n- Approved `AC1-AC2@112.5`: AC2 level_change, cruise 28000 ft\n- Approved `AC1-AC2@337.5`: AC2 level_change, cruise 28000 ft\n"},"sample_conflict_2|always":{"routes":["conflicts_detected","retry_rejected","retry_rejected","requires_human_controller"],"inputs":["02_surveillance.json","04_safety_validation.json","04_safety_validation.json"],"flagged":["AC1-AC2@112.5","AC1-AC2@337.5"],"conflicts":[{"id":"AC1-AC2@112.5","type":"head_on","severity":"medium","t":112.5},{"id":"AC1-AC2@337.5","type":"head_on","severity":"medium","t":337.5}],"aircraft":{"AC1":30000.0,"AC2":30000.0},"attempts":[[{"conflict":"AC1-AC2@112.5","aircraft":"AC2","type":"level_change","level_ft":32000.0,"decision":"rejected"},{"conflict":"AC1-AC2@337.5","aircraft":"AC2","type":"level_change","level_ft":32000.0,"decision":"rejected"}],[{"conflict":"AC1-AC2@112.5","aircraft":"AC2","type":"level_change","level_ft":28000.0,"decision":"rejected"},{"conflict":"AC1-AC2@337.5","aircraft":"AC2","type":"level_change","level_ft":28000.0,"decision":"rejected"}],[{"conflict":"AC1-AC2@112.5","aircraft":"AC2","type":"level_change","level_ft":34000.0,"decision":"rejected"},{"conflict":"AC1-AC2@337.5","aircraft":"AC2","type":"level_change","level_ft":34000.0,"decision":"rejected"}]],"report":"# ATC Report (placeholder)\n\n- Scenario: `data/scenarios/sample_conflict_2`\n- Routes taken: `conflicts_detected` -> `retry_rejected` -> `retry_rejected` -> `requires_human_controller`\n- Attempts of Tactical Resolution: 3\n- Invalid flight plans: 0\n- Conflicts detected: 2\n\n- `AC1-AC2@112.5`: AC1 vs AC2 at t=112.5 s, 0.0 NM / 0.0 ft (segments A-B / B-A), head_on, severity medium\n- `AC1-AC2@337.5`: AC1 vs AC2 at t=337.5 s, 0.0 NM / 0.0 ft (segments B-A / A-B), head_on, severity medium\n\n- **Requires human controller** `AC1-AC2@112.5`: last manoeuvre AC2 level_change, rejected because: Forced rejection (test stub) (3 attempts)\n- **Requires human controller** `AC1-AC2@337.5`: last manoeuvre AC2 level_change, rejected because: Forced rejection (test stub) (3 attempts)\n"},"sample_no_conflict|placeholder":{"routes":["no_conflicts"],"inputs":[],"flagged":[],"conflicts":[],"aircraft":{"AC1":30000.0,"AC2":32000.0},"attempts":[],"report":"# ATC Report (placeholder)\n\n- Scenario: `data/scenarios/sample_no_conflict`\n- Routes taken: `no_conflicts`\n- Attempts of Tactical Resolution: 0\n- Invalid flight plans: 0\n- Conflicts detected: 0\n\n"},"sample_no_conflict|once":{"routes":["no_conflicts"],"inputs":[],"flagged":[],"conflicts":[],"aircraft":{"AC1":30000.0,"AC2":32000.0},"attempts":[],"report":"# ATC Report (placeholder)\n\n- Scenario: `data/scenarios/sample_no_conflict`\n- Routes taken: `no_conflicts`\n- Attempts of Tactical Resolution: 0\n- Invalid flight plans: 0\n- Conflicts detected: 0\n\n"},"sample_no_conflict|always":{"routes":["no_conflicts"],"inputs":[],"flagged":[],"conflicts":[],"aircraft":{"AC1":30000.0,"AC2":32000.0},"attempts":[],"report":"# ATC Report (placeholder)\n\n- Scenario: `data/scenarios/sample_no_conflict`\n- Routes taken: `no_conflicts`\n- Attempts of Tactical Resolution: 0\n- Invalid flight plans: 0\n- Conflicts detected: 0\n\n"}};
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let L = "en";
+const tr = o => typeof o === "string" ? o : o[L];
 
-  // Highlight the section in view in the sticky nav.
-  const links = [...document.querySelectorAll("nav.toc a")];
-  const io = new IntersectionObserver(entries => {
-    for (const e of entries) {
-      if (!e.isIntersecting) continue;
-      links.forEach(a => a.classList.toggle("active", a.getAttribute("href") === "#" + e.target.id));
-    }
-  }, { rootMargin: "-45% 0px -50% 0px" });
-  document.querySelectorAll("main section").forEach(s => io.observe(s));
+const ST = [
+  {id:"DAT", n:["Data","Management"], kind:"crew"},
+  {id:"AIR", n:["Airspace","Constraints"], kind:"crew"},
+  {id:"SUR", n:["Surveillance","& Conflict"], kind:"crew"},
+  {id:"R1",  n:["Router 1"], kind:"router"},
+  {id:"TAC", n:["Tactical","Resolution"], kind:"crew"},
+  {id:"SAF", n:["Safety","Validation"], kind:"crew"},
+  {id:"R2",  n:["Router 2"], kind:"router"},
+  {id:"REP", n:["Reporting"], kind:"crew"}];
+const EDGES = [["DAT","AIR","01"],["AIR","SUR","01b"],["SUR","R1","02"],["R1","TAC","conflicts"],["TAC","SAF","03"],["SAF","R2","04"],["R2","REP",""],["R1","REP","no conflicts","over"],["R2","TAC","retry ≤ 2","under"]];
+const SUP = {
+  placeholder:{en:"Placeholder: rejects only if the conflict remains", es:"Placeholder: rechaza solo si el conflicto sigue"},
+  once:{en:"Rejects the first attempt (test stub)", es:"Rechaza el primer intento (stub de test)"},
+  always:{en:"Always rejects (test stub)", es:"Rechaza siempre (stub de test)"}};
+const CREWS = [
+  {code:"01", name:"Data Management", own:false, agents:["Flight Data Assistant","Trajectory Planner","Flight Priority Officer"], llm:[],
+   d:{en:"Validate and normalise the inputs, build the 4D trajectories and mark priority flights (MEDEVAC, 7700).", es:"Valida y normaliza las entradas, construye las trayectorias 4D y marca los vuelos prioritarios (MEDEVAC, 7700)."},
+   reads:{en:"scenario files", es:"ficheros del escenario"}, tools:"ScenarioLoaderTool, TrajectoryTool, PriorityRulesTool"},
+  {code:"01b", name:"Airspace Constraints", own:true, agents:["Weather Data Collector","Weather Hazard Analyst","Airspace Manager"], llm:[],
+   d:{en:"Turn weather, restricted zones and airport constraints into wind per flight level and constraint zones.", es:"Convierte meteo, zonas restringidas y restricciones de aeropuerto en viento por nivel y zonas de restricción."},
+   reads:{en:"01 + optional inputs", es:"01 + entradas opcionales"}, tools:"WeatherSnapshotTool, WeatherHazardTool, AirspaceRestrictionTool"},
+  {code:"02", name:"Surveillance & Conflict", own:false, agents:["Radar Controller","Conflict Analyst"], llm:["Conflict Analyst"],
+   d:{en:"Detect every loss of separation and order the conflicts. Code adds the movable aircraft, handling rules and nearby zones.", es:"Detecta cada pérdida de separación y ordena los conflictos. El código añade los aviones movibles, sus reglas y las zonas cercanas."},
+   reads:{en:"01, 01b", es:"01, 01b"}, tools:"ConflictDetectionTool, SeverityTool"},
+  {code:"03", name:"Tactical Resolution", own:false, agents:["Resolution Options Analyst","Executive Controller"], llm:["Resolution Options Analyst","Executive Controller"],
+   d:{en:"The analyst prepares simulated options; the controller chooses one per conflict, by id.", es:"El analista prepara opciones simuladas; el controlador elige una por conflicto, por id."},
+   reads:{en:"02, or 04 on a retry", es:"02, o 04 en un reintento"}, tools:"ResolutionOptionsTool, ManoeuvreSimulatorTool"},
+  {code:"04", name:"Safety Validation", own:true, agents:["Verification Officer","ATC Supervisor"], llm:["ATC Supervisor"],
+   d:{en:"Re-run the detector on the modified plans; approve or reject each manoeuvre with a reason and a suggestion.", es:"Vuelve a pasar el detector por los planes modificados; aprueba o rechaza cada maniobra con motivo y sugerencia."},
+   reads:{en:"01, 01b, 02, 03", es:"01, 01b, 02, 03"}, tools:"ConflictDetectionTool, SeverityTool"},
+  {code:"md", name:"Reporting", own:false, agents:["ATC Report Officer","Radio Communications Officer"], llm:[],
+   d:{en:"Write the Markdown report and the standard radio instruction for every approved manoeuvre.", es:"Escribe el informe en Markdown y la instrucción de radio estándar de cada maniobra aprobada."},
+   reads:{en:"every previous file", es:"todos los ficheros anteriores"}, tools:"FileReadTool, PhraseologyTool"}];
+const DOCS = [
+  {s:"01", f:"01_data_management.json", m:"DataManagementOutput", from:"DAT", to:"AIR · SUR · SAF · REP",
+   h:{en:"Valid flight plans, 4D trajectories, the priority of each aircraft and whether it may be moved, and the rejected plans with their reasons.", es:"Planes de vuelo válidos, trayectorias 4D, la prioridad de cada avión y si se puede mover, y los planes rechazados con su motivo."}},
+  {s:"01b", f:"01b_airspace_constraints.json", m:"AirspaceConstraintsOutput", from:"AIR", to:"SUR · SAF · REP",
+   h:{en:"Wind per flight level and constraint zones (weather, restricted, airport) with their time windows.", es:"Viento por nivel de vuelo y zonas de restricción (meteo, restringidas, aeropuerto) con sus ventanas de tiempo."}},
+  {s:"02", f:"02_surveillance.json", m:"SurveillanceOutput", from:"SUR", to:"TAC · SAF · REP",
+   h:{en:"Every conflict with the detector's numbers, type, severity and order, plus movable aircraft, handling rules and nearby zones. Self-contained input of Tactical Resolution.", es:"Cada conflicto con los números del detector, tipo, severidad y orden, más aviones movibles, reglas y zonas cercanas. Entrada autocontenida de Tactical Resolution."}},
+  {s:"03", f:"03_tactical_resolution.json", m:"TacticalOutput", from:"TAC", to:"SAF · REP",
+   h:{en:"One manoeuvre per conflict with the modified flight plan and a rationale; never two different plans for one aircraft.", es:"Una maniobra por conflicto con el plan modificado y su justificación; nunca dos planes distintos para un mismo avión."}},
+  {s:"04", f:"04_safety_validation.json", m:"SafetyValidationOutput", from:"SAF", to:"TAC · REP",
+   h:{en:"Per manoeuvre: decision, reason and suggestion, the conflicts that remain (also new ones) and earlier attempts. Self-contained input of a retry.", es:"Por maniobra: decisión, motivo y sugerencia, los conflictos que quedan (también nuevos) y los intentos anteriores. Entrada autocontenida de un reintento."}},
+  {s:"md", f:"report.md", m:"—", from:"REP", to:{en:"the controller", es:"el controlador"},
+   h:{en:"Situation, conflicts, approved manoeuvres with radio instructions, conflicts that require a human controller and rejected plans.", es:"Situación, conflictos, maniobras aprobadas con instrucciones de radio, conflictos que requieren un controlador humano y planes rechazados."}}];
+const MATRIX = [
+  ["Data Management","R","W","","","","",""],
+  ["Airspace Constraints","R*","R","W","","","",""],
+  ["Surveillance & Conflict","","R","R","W","","",""],
+  [{en:"Tactical Resolution, agents",es:"Tactical Resolution, agentes"},"","","","R1","W","Rr",""],
+  [{en:"Tactical Resolution, tool",es:"Tactical Resolution, tool"},"","T","T","","T","",""],
+  ["Safety Validation","","R","R","R","R","W",""],
+  ["Reporting","","R","R","R","R","R","W"]];
+const LLM = [
+  ["Conflict Analyst","ConflictClassifications",{en:"conflict id, type, severity, order",es:"id del conflicto, tipo, severidad, orden"},{en:"the classified conflicts of 02",es:"los conflictos clasificados de 02"}],
+  ["Resolution Options Analyst","OptionsBrief",{en:"shortlisted option ids, feedback, notes",es:"ids de opciones preseleccionadas, feedback, notas"},{en:"the brief for the controller; the options come from the tool",es:"el brief para el controlador; las opciones salen de la tool"}],
+  ["Executive Controller","ManoeuvreChoices",{en:"conflict id, option id, rationale",es:"id del conflicto, id de opción, justificación"},{en:"the manoeuvres of 03 (Manoeuvre.from_choice)",es:"las maniobras de 03 (Manoeuvre.from_choice)"}],
+  ["ATC Supervisor","SupervisorReviews",{en:"decision, reason, suggestion",es:"decisión, motivo, sugerencia"},{en:"the self-contained decisions of 04 (ValidationDecision.from_review)",es:"las decisiones autocontenidas de 04 (ValidationDecision.from_review)"}]];
+const GLOSS = [
+  {t:{en:"Shared files as a blackboard",es:"Ficheros compartidos como blackboard"}, c:{en:"blackboard, indirect communication",es:"blackboard, comunicación indirecta"}, s:"ok", w:"output/01…04",
+   p:{en:"Crews coordinate only through the intermediate files, so each can be built, run and tested alone and every exchange can be inspected after a run.",es:"Las crews se coordinan solo mediante los ficheros intermedios, así que cada una se puede hacer, ejecutar y testear sola, y cada intercambio se puede revisar después."}},
+  {t:{en:"Typed contracts",es:"Contratos tipados"}, c:{en:"shared ontology",es:"ontología compartida"}, s:"ok", w:"models.py",
+   p:{en:"Every crew speaks the same vocabulary: Pydantic models with explicit units. A malformed output is rejected before the next crew sees it.",es:"Todas las crews hablan el mismo vocabulario: modelos Pydantic con unidades explícitas. Una salida mal formada se rechaza antes de que la vea la siguiente crew."}},
+  {t:{en:"One source of truth",es:"Una sola fuente de verdad"}, c:{en:"shared tool, consistency",es:"tool compartida, consistencia"}, s:"ok", w:"ConflictDetectionTool",
+   p:{en:"Every separation comes from the same deterministic detector. Agents call it and never compute a distance, so no two agents can disagree on the facts.",es:"Toda separación sale del mismo detector determinista. Los agentes lo llaman y nunca calculan una distancia, así que dos agentes no pueden discrepar sobre los hechos."}},
+  {t:{en:"Roles and organisation",es:"Roles y organización"}, c:{en:"role-based organisation",es:"organización por roles"}, s:"sk", w:"crews/*/config",
+   p:{en:"Fourteen roles modelled on real ATM jobs. The analyst prepares and the controller decides; whoever proposes a manoeuvre is not who approves it.",es:"Catorce roles basados en puestos reales de ATM. El analista prepara y el controlador decide; quien propone una maniobra no es quien la aprueba."}},
+  {t:{en:"Propose, verify, feedback",es:"Proponer, verificar, feedback"}, c:{en:"iterative refinement, critique loop",es:"refinamiento iterativo, bucle de crítica"}, s:"sk", w:{en:"flow done, agents placeholder",es:"flow hecho, agentes placeholder"},
+   p:{en:"Tactical Resolution proposes, Safety Validation verifies with the detector and the supervisor explains each rejection; that feedback drives the next proposal.",es:"Tactical Resolution propone, Safety Validation verifica con el detector y el supervisor explica cada rechazo; ese feedback guía la siguiente propuesta."}},
+  {t:{en:"Bounded loop, human escalation",es:"Bucle acotado, paso a un humano"}, c:{en:"termination, human in the loop",es:"terminación, humano en el bucle"}, s:"ok", w:"route_on_validation",
+   p:{en:"The flow state owns the retry counter. When automation finds no safe answer in three attempts, a human controller takes the case.",es:"El estado del flow lleva el contador de reintentos. Si la automatización no encuentra una respuesta segura en tres intentos, el caso pasa a un controlador humano."}}];
+const NEXT = [
+  {t:{en:"Parallel resolution by clusters",es:"Resolución en paralelo por clusters"}, c:{en:"lecturer's option (1), task decomposition",es:"opción (1) del profesor, descomposición de tareas"}, s:"fu",
+   p:{en:"Conflicts that share no aircraft are independent. The options tool already groups them, so the flow could run one Tactical Resolution per cluster in parallel. With 2–5 aircraft it does not pay off yet.",es:"Los conflictos que no comparten avión son independientes. La tool de opciones ya los agrupa, así que el flow podría lanzar un Tactical Resolution por cluster en paralelo. Con 2–5 aviones todavía no compensa."}},
+  {t:{en:"Negotiation between clusters",es:"Negociación entre clusters"}, c:{en:"negotiation between plans",es:"negociación entre planes"}, s:"fu",
+   p:{en:"If a manoeuvre in one cluster creates a conflict in another, the two resolvers would agree on who moves, by priority or cost, before the supervisor has to reject it.",es:"Si una maniobra de un cluster crea un conflicto en otro, los dos resolvedores acordarían quién se mueve, por prioridad o coste, antes de que el supervisor tenga que rechazarla."}}];
+const ISSUES = [
+  [30,{en:"Pydantic models of the intermediate files",es:"Modelos Pydantic de los ficheros intermedios"},"","T2","landed"],
+  [13,{en:"Skeletons of the six crews",es:"Esqueletos de las seis crews"},"","T2","landed"],
+  [32,{en:"Resolution Options Analyst, self-contained 02 and 04",es:"Resolution Options Analyst, 02 y 04 autocontenidos"},"","T2","landed"],
+  [31,{en:"Complete flow, Router 2 and retry loop",es:"Flow completo, Router 2 y bucle de reintento"},"","T2","landed"],
+  [15,{en:"Flow plot and Task 2 ZIP",es:"Plot del flow y ZIP de la Task 2"},"","T2","prog"],
+  [35,{en:"LLM configuration and connectivity check",es:"Configuración del LLM y prueba de conexión"},"","Final","board"],
+  [33,{en:"Optional inputs and Open-Meteo snapshot script",es:"Entradas opcionales y script de Open-Meteo"},"","Final","board"],
+  [36,{en:"Data Management tools",es:"Tools de Data Management"},"","Final","board"],
+  [38,{en:"Aircraft-zone conflicts in the detector",es:"Conflictos avión-zona en el detector"},"","Final","board"],
+  [42,{en:"PhraseologyTool",es:"PhraseologyTool"},"","Final","board"],
+  [37,{en:"Weather and zone tools",es:"Tools de meteo y zonas"},"#33","Final","sched"],
+  [40,{en:"SeverityTool",es:"SeverityTool"},"#38","Final","sched"],
+  [41,{en:"Options and simulator tools",es:"Tools de opciones y simulador"},"#38","Final","sched"],
+  [34,{en:"Own scenarios for every branch",es:"Escenarios propios para cada rama"},"#33","Final","sched"],
+  [43,{en:"Data Management crew",es:"Crew de Data Management"},"#35 #36","Final","sched"],
+  [44,{en:"Airspace Constraints crew",es:"Crew de Airspace Constraints"},"#35 #37","Final","sched"],
+  [45,{en:"Surveillance & Conflict crew",es:"Crew de Surveillance & Conflict"},"#35 #38 #40","Final","sched"],
+  [46,{en:"Tactical Resolution crew",es:"Crew de Tactical Resolution"},"#35 #41","Final","sched"],
+  [47,{en:"Safety Validation crew",es:"Crew de Safety Validation"},"#35 #38 #40","Final","sched"],
+  [48,{en:"Reporting crew",es:"Crew de Reporting"},"#35 #42","Final","sched"],
+  [49,{en:"Evaluation with the real LLM",es:"Evaluación con el LLM real"},"#34 #43–#48","Final","sched"],
+  [50,{en:"Final report",es:"Informe final"},"#49","Final","sched"],
+  [51,{en:"Final slides and demo",es:"Slides finales y demo"},"#50","Final","sched"]];
+const STAT = {landed:{en:"Landed",es:"Aterrizado"}, prog:{en:"In progress",es:"En curso"}, board:{en:"Boarding",es:"Embarcando"}, sched:{en:"Scheduled",es:"Programado"}};
+const RULES = [
+  [{en:"A new crew only for a new step",es:"Una crew nueva solo para un paso nuevo"},{en:"An idea that only adds information becomes an agent in an existing crew.",es:"Una idea que solo añade información se convierte en un agente de una crew existente."}],
+  [{en:"One detector",es:"Un solo detector"},{en:"No crew checks separations with its own logic.",es:"Ninguna crew comprueba separaciones con su propia lógica."}],
+  [{en:"Numbers from tools, decisions from agents",es:"Números de las tools, decisiones de los agentes"},{en:"Models interpret and decide; they never compute or copy a distance.",es:"Los modelos interpretan y deciden; nunca calculan ni copian una distancia."}],
+  [{en:"Files as the interface",es:"Ficheros como interfaz"},{en:"Each crew writes one file validated by a Pydantic model.",es:"Cada crew escribe un fichero validado por un modelo Pydantic."}],
+  [{en:"Static inputs",es:"Entradas estáticas"},{en:"Everything is a file at the start; nothing is downloaded during a run.",es:"Todo es un fichero al empezar; no se descarga nada durante la ejecución."}]];
+
+function fitSky(){ const w = innerWidth, sky = $("#sky"); sky.setAttribute("viewBox", w >= 1360 ? "0 0 1600 900" : w >= 600 ? "760 290 840 560" : "900 300 660 420"); sky.setAttribute("preserveAspectRatio", w >= 1360 ? "xMaxYMid slice" : "xMidYMin slice"); }
+function drawSky(){
+  const svg = $("#sky");
+  let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const cloud = (cx, cy, w, fill, op) => { let s = ""; for (let i = 0; i < 7; i++){ const x = cx + (rnd() - .5) * w, r = 30 + rnd() * w * .18; s += `<ellipse cx="${x.toFixed(0)}" cy="${(cy - rnd() * r * .5).toFixed(0)}" rx="${(r * 1.7).toFixed(0)}" ry="${(r * .62).toFixed(0)}"/>`; } return `<g fill="${fill}" opacity="${op}">${s}</g>`; };
+  const jet = `<path d="M8,34 C30,28 60,26 110,26 L520,26 C565,26 596,36 600,44 C596,52 570,58 525,58 L150,58 C100,58 60,52 8,40 Z"/><path d="M30,31 L98,28 L52,-46 L22,-46 Z"/><path d="M14,40 L92,42 L66,56 L8,50 Z" opacity=".9"/><path d="M236,50 L388,52 L262,90 L222,90 Z" opacity=".92"/><path d="M286,64 h70 a12,12 0 0 1 0,24 h-70 a12,12 0 0 1 0,-24 Z"/>`;
+  const windows = Array.from({length: 26}, (_, i) => `<rect x="${150 + i * 14}" y="35" width="6" height="5" rx="2"/>`).join("");
+  svg.innerHTML = `
+  <defs>
+    <linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#091831"/><stop offset=".42" stop-color="#1c3458"/><stop offset=".66" stop-color="#8f6f55"/><stop offset=".8" stop-color="#e0ac6d"/><stop offset="1" stop-color="#f5d8a6"/></linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffe9bd" stop-opacity=".9"/><stop offset=".35" stop-color="#f4c47f" stop-opacity=".35"/><stop offset="1" stop-color="#f4c47f" stop-opacity="0"/></radialGradient>
+    <linearGradient id="trail" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#fff3dc" stop-opacity=".75"/><stop offset="1" stop-color="#fff3dc" stop-opacity="0"/></linearGradient>
+    <g id="jet">${jet}</g>
+  </defs>
+  <rect width="1600" height="900" fill="url(#sk)"/>
+  <circle cx="1210" cy="720" r="420" fill="url(#glow)"/>
+  <circle cx="1210" cy="720" r="58" fill="#fff0cf"/>
+  ${cloud(300, 760, 520, "#f3cf9b", .45)}${cloud(1000, 790, 700, "#efc48c", .5)}${cloud(1500, 770, 420, "#f3cf9b", .45)}
+  <g stroke="#e8d9bd" stroke-width="1.4" fill="none" opacity=".75">
+    <path d="M930 455 H1500" stroke-dasharray="3 7"/><path d="M930 585 H1500" stroke-dasharray="3 7"/>
+    <path d="M1470 462 V578 M1460 462 H1480 M1460 578 H1480"/>
+  </g>
+  <g font-family="IBM Plex Mono, monospace" font-size="17" fill="#f6ead2">
+    <text x="1452" y="526" text-anchor="end">2 000 ft</text><text x="940" y="445">FL320</text><text x="940" y="575">FL300</text>
+  </g>
+  <rect x="860" y="380" width="110" height="3" fill="url(#trail)" opacity=".7"/><rect x="860" y="391" width="110" height="2" fill="url(#trail)" opacity=".5"/>
+  <g transform="translate(940 366) scale(.9)" fill="#0b1f3a"><use href="#jet"/><g fill="#f4d39b" opacity=".55">${windows}</g></g>
+  <text x="1235" y="332" font-family="IBM Plex Mono, monospace" font-size="17" fill="#f6ead2">AC2 →</text>
+  <g transform="translate(1330 548) scale(-.42 .42)" fill="#132a4b"><use href="#jet"/></g>
+  <rect x="1330" y="560" width="110" height="2" fill="url(#trail)" opacity=".45" transform="rotate(180 1385 561)"/>
+  <text x="1090" y="532" font-family="IBM Plex Mono, monospace" font-size="17" fill="#f6ead2">← AC1</text>
+  ${cloud(160, 900, 700, "#24324c", .9)}${cloud(900, 930, 900, "#2a3956", .92)}${cloud(1500, 910, 600, "#24324c", .9)}`;
+}
+
+const map = $("#map"), msvg = map.querySelector("svg");
+let geo = null, run = null, seq = [], anim = 0;
+function layout(){
+  const W = map.clientWidth, vert = W < 760;
+  const H = vert ? 640 : 300; map.style.height = H + "px";
+  const pos = {};
+  ST.forEach((s, i) => {
+    if (vert){ const my = 30; pos[s.id] = {x: 104, y: my + i * (H - 2 * my) / (ST.length - 1)}; }
+    else { const mx = 52; pos[s.id] = {x: mx + i * (W - 2 * mx) / (ST.length - 1), y: 132}; }
+  });
+  const paths = {};
+  EDGES.forEach(([a, b, , kind]) => {
+    const p = pos[a], q = pos[b]; let d;
+    if (!kind) d = `M${p.x},${p.y} L${q.x},${q.y}`;
+    else if (!vert){ const off = kind === "over" ? -84 : 96, inx = kind === "under" ? (q.x - p.x) * .25 : 0; d = `M${p.x},${p.y} C${p.x + inx},${p.y + off} ${q.x - inx},${q.y + off} ${q.x},${q.y}`; }
+    else { const off = kind === "over" ? -70 : -40; d = `M${p.x},${p.y} C${p.x + off},${p.y} ${q.x + off},${q.y} ${q.x},${q.y}`; }
+    paths[a + ">" + b] = d;
+  });
+  return {W, H, vert, pos, paths};
+}
+function drawMap(){
+  geo = layout();
+  const {pos, paths, vert} = geo;
+  const used = new Set(); for (let i = 1; i < seq.length; i++) used.add(seq[i - 1] + ">" + seq[i]);
+  const lab = EDGES.map(([a, b, t, kind]) => {
+    if (!t || (vert && !kind)) return "";
+    const p = pos[a], q = pos[b];
+    let x = (p.x + q.x) / 2, y = (p.y + q.y) / 2, anchor = "middle";
+    if (vert){ x = p.x + (kind === "over" ? -60 : -36); return `<text class="elab" x="${x}" y="${y}" text-anchor="middle" transform="rotate(-90 ${x} ${y})">${esc(t)}</text>`; }
+    if (kind === "over") y = p.y - 70; else if (kind === "under") y = p.y + 92; else y -= 12;
+    return `<text class="elab" x="${x}" y="${y}" text-anchor="${anchor}">${esc(t)}</text>`;
+  }).join("");
+  const nodes = ST.map(s => {
+    const {x, y} = pos[s.id], on = seq.includes(s.id);
+    const mark = s.kind === "router"
+      ? `<path d="M${x},${y - 11} L${x + 11},${y} L${x},${y + 11} L${x - 11},${y} Z" fill="#fff" stroke="${on ? "#0b1f3a" : "#b8c1cd"}" stroke-width="2"/>`
+      : `<circle cx="${x}" cy="${y}" r="9" fill="${on ? "#0b1f3a" : "#fff"}" stroke="${on ? "#0b1f3a" : "#b8c1cd"}" stroke-width="2"/>`;
+    const lines = s.n.map((t, i) => vert
+      ? `<text x="${x + 24}" y="${y + 5 + i * 16 - (s.n.length - 1) * 8}">${esc(t)}</text>`
+      : `<text x="${x}" y="${y + 30 + i * 16}" text-anchor="middle">${esc(t)}</text>`).join("");
+    const code = s.kind === "crew" && !vert ? `<text class="code" x="${x}" y="${y - 18}" text-anchor="middle">${esc(s.id)}</text>` : "";
+    return mark + lines + code;
+  }).join("");
+  msvg.innerHTML = Object.entries(paths).map(([k, d]) => `<path d="${d}" fill="none" stroke="#d3d9e1" stroke-width="2"${k === "R1>REP" || k === "R2>TAC" ? ' stroke-dasharray="5 5"' : ""}/>`).join("")
+    + Object.entries(paths).map(([k, d]) => `<path id="e-${k.replace(">", "-")}" d="${d}" fill="none" stroke="#a9844b" stroke-width="3" stroke-linecap="round" opacity="${used.has(k) ? 1 : 0}"/>`).join("")
+    + lab + nodes
+    + `<g id="plane"><circle r="15" fill="#fff" opacity=".92"/><path d="M-10,-1.4 L7,-1.4 L11,0 L7,1.4 L-10,1.4 Z M-2,-1.4 L-7,-10 L-3.5,-10 L4,-1.4 Z M-2,1.4 L-7,10 L-3.5,10 L4,1.4 Z M-10,-1.4 L-12.5,-5 L-10,-5 L-7,-1.4 Z M-10,1.4 L-12.5,5 L-10,5 L-7,1.4 Z" fill="#b3122e"/></g>`;
+  placePlane(seq.length - 2, 1);
+}
+function placePlane(leg, f){
+  const pl = msvg.querySelector("#plane"); if (!pl || seq.length < 2) return;
+  leg = Math.max(0, Math.min(leg, seq.length - 2));
+  const el = msvg.querySelector(`#e-${seq[leg]}-${seq[leg + 1]}`); if (!el) return;
+  const len = el.getTotalLength(), a = el.getPointAtLength(len * f);
+  const b0 = el.getPointAtLength(Math.max(0, len * f - 1)), b1 = el.getPointAtLength(Math.min(len, len * f + 1));
+  const ang = Math.atan2(b1.y - b0.y, b1.x - b0.x) * 180 / Math.PI;
+  pl.setAttribute("transform", `translate(${a.x},${a.y}) rotate(${ang})`);
+}
+function animate(){
+  cancelAnimationFrame(anim);
+  const legs = seq.length - 1, dur = 650;
+  const lis = [...document.querySelectorAll("#legs li")];
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches){ drawMap(); return; }
+  msvg.querySelectorAll('[id^="e-"]').forEach(e => e.setAttribute("opacity", 0));
+  const t0 = performance.now();
+  const step = now => {
+    const t = (now - t0) / dur, leg = Math.min(Math.floor(t), legs - 1), f = Math.min(1, t - leg);
+    for (let i = 0; i <= leg; i++){ const e = msvg.querySelector(`#e-${seq[i]}-${seq[i + 1]}`); if (e) e.setAttribute("opacity", 1); }
+    placePlane(leg, f);
+    lis.forEach((l, i) => { l.classList.toggle("done", i <= leg); l.classList.toggle("now", i === leg + 1); });
+    if (t < legs) anim = requestAnimationFrame(step); else lis.forEach(l => { l.classList.add("done"); l.classList.remove("now"); });
+  };
+  anim = requestAnimationFrame(step);
+}
+
+const fl = ft => "FL" + Math.round(ft / 100);
+const both = (en, es) => ({en, es});
+function legsOf(r){
+  const out = [], ac = Object.entries(r.aircraft), k = r.conflicts.length;
+  const acs = ac.map(([a, f]) => a + " " + fl(f)).join(", ");
+  out.push(["DAT", "Data Management", both(`${ac.length} aircraft: ${acs} → 01`, `${ac.length} aviones: ${acs} → 01`)]);
+  out.push(["AIR", "Airspace Constraints", both("No optional inputs in this scenario: no wind, no zones → 01b", "Este escenario no tiene entradas opcionales: sin viento ni zonas → 01b")]);
+  const cl = r.conflicts.map(c => `${c.id} (${c.type.replace("_", "-")}, t = ${c.t} s)`).join("; ");
+  out.push(["SUR", "Surveillance & Conflict", k ? both(`${k} conflict${k > 1 ? "s" : ""}: ${cl} → 02`, `${k} conflicto${k > 1 ? "s" : ""}: ${cl} → 02`) : both("No loss of separation → 02", "Ninguna pérdida de separación → 02")]);
+  out.push(["R1", "Router 1", r.routes[0] === "no_conflicts" ? both("→ no_conflicts: Tactical Resolution and Safety Validation are skipped", "→ no_conflicts: se saltan Tactical Resolution y Safety Validation") : both("→ conflicts_detected", "→ conflicts_detected")]);
+  r.attempts.forEach((att, i) => {
+    const moves = [...new Set(att.map(m => `${m.aircraft} → ${fl(m.level_ft)}`))].join(", ");
+    out.push(["TAC", "Tactical Resolution", both(`Attempt ${i + 1}, reads ${r.inputs[i]}: ${moves} → 03`, `Intento ${i + 1}, lee ${r.inputs[i]}: ${moves} → 03`)]);
+    const ap = att.filter(m => m.decision === "approved").length, rj = att.length - ap;
+    out.push(["SAF", "Safety Validation", both(`${ap} approved, ${rj} rejected → 04`, `${ap} aprobada${ap === 1 ? "" : "s"}, ${rj} rechazada${rj === 1 ? "" : "s"} → 04`), rj > 0]);
+    const lab = r.routes[i + 1];
+    out.push(["R2", "Router 2", lab === "retry_rejected" ? both(`→ retry_rejected (retry ${i + 1} of 2)`, `→ retry_rejected (reintento ${i + 1} de 2)`) : both(`→ ${lab}`, `→ ${lab}`), lab === "requires_human_controller"]);
+  });
+  out.push(["REP", "Reporting", both("report.md written", "report.md escrito")]);
+  return out;
+}
+function render(){
+  cancelAnimationFrame(anim);
+  run = RUNS[$("#scen").value + "|" + $("#sup").value];
+  const legs = legsOf(run);
+  seq = legs.map(l => l[0]);
+  $("#legs").innerHTML = legs.map(([id, name, d, bad]) => `<li class="done${bad ? " rej" : ""}"><span class="t">${esc(id)}</span><b>${esc(name)}</b><br><span class="d">${esc(tr(d))}</span></li>`).join("");
+  const last = run.routes[run.routes.length - 1], flag = last === "requires_human_controller";
+  const outcome = last === "no_conflicts" ? both("No conflict", "Sin conflictos") : last === "all_approved" ? both("All manoeuvres approved", "Todas las maniobras aprobadas") : both("Requires human controller", "Requiere controlador humano");
+  const n = run.attempts.length;
+  const fin = n ? [...new Set(run.attempts[n - 1].map(m => `${m.aircraft} ${fl(m.level_ft)}`))].join(", ") : "—";
+  $("#pass").innerHTML = `<div class="pass-main">
+      <div class="pass-top"><span>${esc(tr(both("Outcome", "Resultado")))}</span><span class="mono">${esc($("#scen").value)}</span></div>
+      <div class="outcome${flag ? " flag" : ""}">${esc(tr(outcome))}</div>
+      <dl>
+        <div><dt>${esc(tr(both("Conflicts detected", "Conflictos detectados")))}</dt><dd>${run.conflicts.length}</dd></div>
+        <div><dt>${esc(tr(both("Tactical attempts", "Intentos de Tactical")))}</dt><dd>${n} / 3</dd></div>
+        <div><dt>${esc(tr(flag ? both("Last proposal", "Última propuesta") : both("Approved levels", "Niveles aprobados")))}</dt><dd>${esc(fin)}</dd></div>
+        <div><dt>${esc(tr(both("Crews run", "Crews ejecutadas")))}</dt><dd>${new Set(seq.filter(s => !s.startsWith("R") || s === "REP")).size} / 6</dd></div>
+      </dl></div>
+    <div class="stub"><div><b>${n}</b><span>${esc(tr(n === 1 ? both("attempt", "intento") : both("attempts", "intentos")))}</span></div></div>`;
+  $("#report").textContent = run.report;
+  drawMap();
+}
+
+let filter = "all";
+function renderStatic(){
+  const sup = $("#sup").value || "placeholder";
+  $("#sup").innerHTML = Object.entries(SUP).map(([k, v]) => `<option value="${k}">${esc(tr(v))}</option>`).join("");
+  $("#sup").value = sup;
+  $("#cabins").innerHTML = CREWS.map(c => `<article class="cabin">
+      <span class="writes" title="${esc(tr(both("File it writes", "Fichero que escribe")))}">${esc(c.code)}</span>
+      <span class="tag">${esc(tr(c.own ? both("Added by the team", "Añadida por el equipo") : both("Required by the assignment", "Pedida por el enunciado")))}</span>
+      <h4>${esc(c.name)}</h4>
+      <p>${esc(tr(c.d))}</p>
+      <div class="crew-list">${c.agents.map(a => `<span class="${c.llm.includes(a) ? "llm" : ""}">${esc(a)}</span>`).join("")}</div>
+      <dl><dt>${esc(tr(both("reads", "lee")))}</dt><dd>${esc(tr(c.reads))}</dd><dt>tools</dt><dd>${c.tools.split(", ").map(t => `<code>${esc(t)}</code>`).join(" ")}</dd></dl>
+    </article>`).join("");
+  $("#passes").innerHTML = DOCS.map(d => `<div class="doc"><div class="m">
+      <div class="route">${esc(d.from)} <i>→</i> ${esc(tr(d.to))}</div>
+      <div class="fname">${esc(d.f)}</div>
+      <p>${esc(tr(d.h))}</p>
+      <div class="model">${esc(tr(both("Model", "Modelo")))}: <code>${esc(d.m)}</code></div>
+    </div><div class="s">${esc(d.s)}</div></div>`).join("");
+  const heads = ["Crew", tr(both("inputs", "entradas")), "01", "01b", "02", "03", "04", "report"];
+  const cell = v => {
+    if (!v) return "";
+    const kind = v[0] === "W" ? "w" : v[0] === "T" ? "t" : "r";
+    const note = v === "R*" ? both("optional", "opcionales") : v === "R1" ? both("attempt 1", "intento 1") : v === "Rr" ? both("retry", "reintento") : null;
+    return `<span class="mk ${kind}">${esc(v[0])}</span>${note ? `<span class="mk-note">${esc(tr(note))}</span>` : ""}`;
+  };
+  $("#matrix").innerHTML = `<thead><tr>${heads.map((h, i) => `<th data-c="${i}">${esc(h)}</th>`).join("")}</tr></thead><tbody>${MATRIX.map(r => `<tr>${r.map((v, i) => `<td data-c="${i}">${i ? cell(v) : esc(tr(v))}</td>`).join("")}</tr>`).join("")}</tbody>`;
+  $("#llm").innerHTML = `<thead><tr><th>${esc(tr(both("Agent", "Agente")))}</th><th>${esc(tr(both("Output model", "Modelo de salida")))}</th><th>${esc(tr(both("Contains", "Contiene")))}</th><th>${esc(tr(both("Code turns it into", "El código lo convierte en")))}</th></tr></thead><tbody>${LLM.map(r => `<tr><td>${esc(r[0])}</td><td><code>${esc(r[1])}</code></td><td>${esc(tr(r[2]))}</td><td>${esc(tr(r[3]))}</td></tr>`).join("")}</tbody>`;
+  const g = x => `<div><h4>${esc(tr(x.t))}</h4><div class="c">${esc(tr(x.c))}</div><p>${esc(tr(x.p))}</p><span class="st ${x.s}">${esc(tr(x.s === "ok" ? both("Implemented", "Implementado") : x.s === "sk" ? both("Skeleton", "Esqueleto") : both("Future work", "Trabajo futuro")))}${x.w ? " · " + esc(tr(x.w)) : ""}</span></div>`;
+  $("#gloss").innerHTML = GLOSS.map(g).join("");
+  $("#gloss-next").innerHTML = NEXT.map(g).join("");
+  $("#rules").innerHTML = RULES.map(([b, t]) => `<li><b>${esc(tr(b))}</b>${esc(tr(t))}</li>`).join("");
+  $("#filters").innerHTML = [["all", both("All", "Todas")], ["board", STAT.board], ["sched", STAT.sched], ["landed", STAT.landed]].map(([k, v]) => `<button type="button" data-f="${k}" aria-pressed="${k === filter}">${esc(tr(v))}</button>`).join("");
+  renderBoard();
+}
+function renderBoard(){
+  const rows = ISSUES.filter(r => filter === "all" || r[4] === filter || (filter === "board" && r[4] === "prog"));
+  $("#deps").innerHTML = `<thead><tr><th>${esc(tr(both("Flight", "Vuelo")))}</th><th>${esc(tr(both("Destination", "Destino")))}</th><th class="via">${esc(tr(both("Waiting for", "Espera a")))}</th><th>Gate</th><th>${esc(tr(both("Status", "Estado")))}</th></tr></thead><tbody>${rows.map(r => `<tr><td class="fl">#${r[0]}</td><td>${esc(tr(r[1]))}</td><td class="via">${esc(r[2] || "—")}</td><td class="fl">${esc(r[3])}</td><td><span class="stat ${r[4]}">${esc(tr(STAT[r[4]]))}</span></td></tr>`).join("")}</tbody>`;
+}
+
+function setLang(l, initial){
+  L = l === "es" ? "es" : "en";
+  document.documentElement.lang = L; document.documentElement.dataset.lang = L;
+  document.querySelectorAll(".lang button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.set === L)));
+  [...$("#scen").options].forEach(o => { const k = o.value === "sample_conflict" ? 1 : o.value === "sample_conflict_2" ? 2 : 0; o.textContent = `${o.value} · ${k} ${L === "es" ? (k === 1 ? "conflicto" : "conflictos") : (k === 1 ? "conflict" : "conflicts")}`; });
+  renderStatic(); render();
+  try { localStorage.setItem("atc-lang", L); } catch (e) {}
+  if (!initial){ const u = new URL(location.href); u.searchParams.set("lang", L); history.replaceState(null, "", u); }
+}
+
+document.querySelectorAll(".lang button").forEach(b => b.addEventListener("click", () => setLang(b.dataset.set)));
+const go = () => { render(); $("#simulator").scrollIntoView({behavior: "smooth"}); setTimeout(animate, 500); };
+$("#book").addEventListener("submit", e => { e.preventDefault(); go(); });
+$("#scen").addEventListener("change", render);
+$("#sup").addEventListener("change", render);
+document.querySelectorAll("[data-run]").forEach(b => b.addEventListener("click", () => { const [s, m] = b.dataset.run.split("|"); $("#scen").value = s; $("#sup").value = m; go(); }));
+document.querySelectorAll(".scroll-btns button").forEach(b => b.addEventListener("click", () => { const c = $("#cabins"); c.scrollBy({left: +b.dataset.dir * c.clientWidth * .9, behavior: "smooth"}); }));
+$("#filters").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; filter = b.dataset.f; document.querySelectorAll("#filters button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); renderBoard(); });
+const clearHl = () => document.querySelectorAll("#matrix .hl").forEach(x => x.classList.remove("hl"));
+$("#matrix").addEventListener("mouseover", e => {
+  const td = e.target.closest("td,th"); if (!td) return; clearHl();
+  if (td.dataset.c !== "0") document.querySelectorAll(`#matrix [data-c="${td.dataset.c}"]`).forEach(x => x.classList.add("hl"));
+  if (td.tagName === "TD") td.parentElement.querySelectorAll("td").forEach(x => x.classList.add("hl"));
+});
+$("#matrix").addEventListener("mouseleave", clearHl);
+$("#print").addEventListener("click", e => { e.preventDefault(); window.print(); });
+let lastW = 0;
+const mapObserver = new ResizeObserver(() => { if (map.clientWidth !== lastW){ lastW = map.clientWidth; drawMap(); } });
+mapObserver.observe(map);
+
+drawSky(); fitSky(); addEventListener("resize", fitSky);
+let startLang = new URLSearchParams(location.search).get("lang");
+if (!startLang){ try { startLang = localStorage.getItem("atc-lang"); } catch (e) {} }
+if (!startLang) startLang = (navigator.language || "en").toLowerCase().startsWith("es") ? "es" : "en";
+setLang(startLang, true);
+}
 </script>
 </body>
 </html>
