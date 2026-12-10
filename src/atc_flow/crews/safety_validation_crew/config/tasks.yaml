@@ -5,7 +5,8 @@ verify_manoeuvres:
     Apply the manoeuvres of {output_dir}/03_tactical_resolution.json and run the conflict
     detection tool on the result.
   expected_output: >
-    The remaining conflicts for each manoeuvre, as reported by the tool.
+    For each manoeuvre, the ids of the conflicts that remain according to the tool. The flow
+    copies the conflicts themselves into 04 from the tool output, not you.
   agent: verification_officer
 
 review_manoeuvres:

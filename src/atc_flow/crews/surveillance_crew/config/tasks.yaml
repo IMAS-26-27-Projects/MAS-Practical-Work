@@ -4,12 +4,13 @@ detect_conflicts:
   description: >
     Run the conflict detection tool on the scenario {scenario_dir}.
   expected_output: >
-    Every conflict found by the tool, unchanged, and the invalid flight plans.
+    The ids of the conflicts found by the tool and of the invalid flight plans. The numbers
+    are written to 02 by the flow from the tool output, not by you.
   agent: radar_controller
 
 prioritise_conflicts:
   description: >
-    Classify and order the detected conflicts.
+    Classify and order the detected conflicts, referring to each one by its id.
   expected_output: >
-    The conflicts with their type, severity and time to conflict, sorted by priority.
+    One entry per conflict id with its type and severity, most urgent first.
   agent: conflict_analyst

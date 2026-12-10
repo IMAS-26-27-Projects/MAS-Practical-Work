@@ -97,7 +97,7 @@ Each agent is inspired by a real role in air traffic management. All crews use a
 
 **Change after Task 1.** Following the lecturer's feedback on the design presentation, the Tactical Resolution crew gets a second agent that preprocesses the incoming data, so the Executive Controller only chooses among options that a tool has already simulated. Its tool also groups the conflicts into independent clusters, which is what a future parallel resolution per cluster would need ([#32](../../issues/32)).
 
-To keep the new agent's input small, Tactical Resolution never reads the raw files. **`02_surveillance.json` is its self-contained input on the first attempt**: code adds to each conflict the aircraft that may be moved, their handling rules and the nearby constraint zones (these arrive with [#40](../../issues/40), when `01b` has zones). **`04_safety_validation.json` is its self-contained input on a retry**: code merges the supervisor's review with the rejected manoeuvre, the conflicts that remain after it (with their context, also new ones) and the conflict copied from `02`. The flow picks the file from the iteration counter, and the options tool reads `01`, `01b` and `03` from disk to simulate the candidates. No agent copies numbers: the options and the clusters come from the tool, the Executive Controller only returns the id of the chosen option, and code builds the manoeuvre.
+To keep the new agent's input small, Tactical Resolution never reads the raw files. **`02_surveillance.json` is its self-contained input on the first attempt**: code adds to each conflict the aircraft that may be moved, their handling rules and the nearby constraint zones (these arrive with [#40](../../issues/40), when `01b` has zones). **`04_safety_validation.json` is its self-contained input on a retry**: code merges the supervisor's review with the rejected manoeuvre, the conflicts that remain after it (with their context, also new ones), the conflict copied from `02` and the manoeuvres rejected in earlier attempts. The flow picks the file from the iteration counter, and the options tool reads `01`, `01b` and `03` from disk to simulate the candidates. No agent writes numbers: the options and the clusters come from the tool, the Conflict Analyst, the Executive Controller and the ATC Supervisor return only labels, ids and explanations, and code merges them with the facts (checked by a test).
 
 ### Routers
 
@@ -115,13 +115,12 @@ The full design is documented in the Task 1 report. The code is being built in t
 | Component | Status |
 |---|---|
 | Deterministic conflict detector (aircraft-aircraft) and `ConflictDetectionTool` | ✅ Implemented and tested |
-| Flow with Router 1, running end to end without an LLM | ✅ Implemented and tested |
+| Complete flow: six crews, both routers, bounded retry loop, running without an LLM | ✅ Task 2 · [#31](../../issues/31) |
 | CI: lint, tests and a flow run on every scenario | ✅ Running |
 | Pydantic models of the intermediate files | ✅ Task 2 · [#30](../../issues/30) |
 | Skeletons of the six crews | ✅ Task 2 · [#13](../../issues/13) |
-| Complete flow: six crews, Router 2, retry loop | 🔄 Task 2 · [#31](../../issues/31) |
 | Second Tactical Resolution agent, self-contained `02` and `04` | ✅ Task 2 · [#32](../../issues/32) |
-| Flow plot and Task 2 ZIP | 🔄 Task 2 · [#15](../../issues/15) |
+| Flow plot ([`docs/task2/flow_plot/`](docs/task2/flow_plot/)) and Task 2 ZIP | 🔄 Task 2 · [#15](../../issues/15) |
 | Optional inputs, Open-Meteo snapshot script, own scenarios | ⏳ Final · [#33](../../issues/33), [#34](../../issues/34) |
 | Custom tools (zones, severity, simulator, phraseology, ...) | ⏳ Final · [#36](../../issues/36)–[#42](../../issues/42) |
 | Full agents and tasks of each crew | ⏳ Final · [#43](../../issues/43)–[#48](../../issues/48) |
@@ -181,8 +180,10 @@ The intermediate files and `report.md` are written to `ATC_OUTPUT`.
 **Plot the flow**
 
 ```bash
-uv run crewai flow plot      # writes an interactive HTML diagram of the flow
+uv run crewai flow plot      # opens an interactive HTML diagram of the flow
 ```
+
+CrewAI writes the diagram to a temporary folder; `plot()` in `main.py` also copies it to [`docs/task2/flow_plot/`](docs/task2/flow_plot/), the version delivered with Task 2.
 
 **Use the detector from Python**
 
@@ -230,7 +231,7 @@ Missing optional files are read as empty lists, so the course scenarios work unc
 | `01b_airspace_constraints.json` | Airspace Constraints |
 | `02_surveillance.json` | Surveillance & Conflict |
 | `03_tactical_resolution.json` | Tactical Resolution (only if there are conflicts) |
-| `04_safety_validation.json` | Safety Validation |
+| `04_safety_validation.json` | Safety Validation (only if there are conflicts) |
 | `report.md` | Reporting |
 
 ## Testing and quality
@@ -267,6 +268,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 │   └── vpn.sh                      URV VPN, to reach the department LLM
 ├── docs/
 │   ├── task1/                      Task 1 report (LaTeX) and outline
+│   ├── task2/                      Task 2 delivery: flow plot and how to build the ZIP
 │   ├── task3/                      final report (LaTeX), updated from the Task 1 report
 │   ├── minutes/                    meeting agendas and minutes
 │   └── reference/                  original course notebook
