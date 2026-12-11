@@ -371,6 +371,33 @@ footer code{background:rgba(255,228,232,.14);color:#ffe8eb}
 .fp-read dd.ok{color:#1e6b45}.fp-read dd.late{color:var(--navy2)}
 @media (max-width:600px){.tprog svg text,#fpplan{display:none}}
 @media (max-width:760px){.fp-read{grid-template-columns:repeat(2,minmax(0,1fr))}.fp-read>div:nth-child(3){border-left:0}.fp-read>div:nth-child(n+3){border-top:1px solid #e3e8ee}}
+/* ---------- frequent flyer club ---------- */
+.ff{margin-top:46px;border-top:1px solid #d6dce4;padding-top:30px}
+.ff h3{font:600 clamp(24px,2.6vw,32px)/1.15 var(--serif);color:var(--navy2);margin:0 0 8px}
+.ff .note{color:var(--muted);font-size:14.5px;max-width:46em;margin:0 0 20px}
+.ff ol{list-style:none;margin:0;padding:0;border-top:1px solid #e3e8ee}
+.ff li{border-bottom:1px solid #e3e8ee}
+.ff li button{display:grid;grid-template-columns:42px 46px minmax(0,1fr) auto;align-items:center;gap:6px 14px;width:100%;padding:14px 10px;background:none;border:0;border-radius:0;text-align:left;cursor:pointer;font:inherit;color:var(--ink);transition:background .2s}
+.ff li button:hover,.ff li button:focus-visible{background:#f5f8fb}
+.ff li button[aria-pressed=true]{background:#fff3f5;box-shadow:inset 3px 0 0 var(--navy2)}
+.ff .rk{font:600 26px/1 var(--serif);color:#a7b1bd;text-align:center}
+.ff li:first-child .rk{color:var(--navy2)}
+.ff img{width:46px;height:46px;display:block;background:var(--gold-soft)}
+.ff .ffwho{min-width:0}.ff .ffwho>span{display:block}.ff .ffwho>.nm{display:flex}
+.ff .nm{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-weight:600;font-size:16px}
+.ff .tier{font:700 10px var(--sans);letter-spacing:.14em;text-transform:uppercase;padding:3px 7px;border:1px solid currentColor}
+.ff .tier.t4{color:#fff;background:#1d222b;border-color:#1d222b}
+.ff .tier.t3{color:#8a6200;background:#fff3cf;border-color:#e3c46d}
+.ff .tier.t2{color:#4d5966;background:#eef1f4;border-color:#b9c2cc}
+.ff .tier.t1{color:#2a6f9e;background:#e8f3fb;border-color:#9cc7e4}
+.ff .ffbar{height:5px;background:#e8edf2;margin:9px 0 7px;position:relative;overflow:hidden}
+.ff .ffbar i{position:absolute;inset:0 auto 0 0;width:0;background:var(--navy2);transition:width 1.4s var(--ease)}
+.ff .det{font-size:13px;color:var(--muted)}
+.ff .det b{color:var(--ink);font-weight:600}
+.ff .mi{font:600 22px/1 var(--mono);color:var(--ink);text-align:right;white-space:nowrap}
+.ff .mi small{display:block;font:700 10px var(--sans);letter-spacing:.14em;color:var(--muted);margin-top:5px}
+.ff .src{margin:14px 0 0;font-size:12.5px;color:var(--muted)}
+@media (max-width:600px){.ff li button{grid-template-columns:30px 38px minmax(0,1fr);padding:12px 4px}.ff img{width:38px;height:38px}.ff .rk{font-size:20px}.ff .mi{grid-column:2/-1;text-align:left;font-size:18px}.ff .mi small{display:inline;margin-left:6px}}
 /* ---------- night mode ---------- */
 #nightS,.moon,.logol,.rwl{opacity:0;transition:opacity 1.4s var(--ease)}
 .sunc{transition:opacity 1.4s var(--ease)}
@@ -730,6 +757,12 @@ html.night #fppct,html.night #fpplan text{fill:#e8eef6}html.night #fpplan path{s
       <button class="btn ink" type="button" id="bpcp"><span class="en">Copy link</span><span class="es">Copiar enlace</span></button>
       <span class="msg" id="bpmsg" aria-live="polite"></span>
     </div>
+    <section class="ff" aria-labelledby="ffh">
+      <h3 id="ffh"><span class="en">Frequent flyer club</span><span class="es">Club de viajeros frecuentes</span></h3>
+      <p class="note"><span class="en">Every merged pull request is worth 500 miles and every closed issue you were assigned 300. Counted live from GitHub across the whole project; tap a name to see their boarding pass.</span><span class="es">Cada pull request fusionada vale 500 millas y cada issue cerrada que llevabas asignada, 300. Se cuenta en directo desde GitHub en todo el proyecto; pulsa un nombre para ver su tarjeta de embarque.</span></p>
+      <ol id="ffl"></ol>
+      <p class="src" id="ffsrc"></p>
+    </section>
     <div class="folio"><span>Team 11</span><span>8 / 8</span></div>
   </article>
 
@@ -1698,7 +1731,7 @@ function avatar(login){
 function passOf(login){
   const mine = Object.values(ISS).filter(i => i.as.includes(login));
   const open = mine.filter(i => i.state !== "closed").sort((a, b) => a.n - b.n);
-  const landed = mine.filter(i => i.state === "closed").length;
+  const landed = FAME ? FAME.iss.filter(x => x.as.includes(login)).length : mine.filter(i => i.state === "closed").length;
   const i = open[0];
   if (!i) return {login, landed, standby: true, to: MS.Final, from: MS.T2};
   const ci = CREWS.findIndex(c => c.iss.includes(i.n));
@@ -1805,7 +1838,7 @@ function renderPass(){
   $("#bpwho").innerHTML = TEAM.map(l => `<button type="button" data-u="${esc(l)}" aria-pressed="${l === bpUser}"><img src="https://avatars.githubusercontent.com/${encodeURIComponent(l)}?s=52" alt="" width="26" height="26" loading="lazy">${esc(l)}</button>`).join("");
   drawPass();
 }
-$("#bpwho").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; bpUser = b.dataset.u; $("#bpmsg").textContent = ""; renderPass(); });
+$("#bpwho").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; bpUser = b.dataset.u; $("#bpmsg").textContent = ""; renderPass(); $$("#ffl button").forEach(x => x.setAttribute("aria-pressed", x.dataset.u === bpUser)); });
 $("#bpdl").addEventListener("click", () => {
   try { $("#bpc").toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `team11-boarding-pass-${bpUser}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, "image/png"); }
   catch (e) { $("#bpmsg").textContent = L === "es" ? "No se ha podido exportar la imagen." : "The image could not be exported."; }
@@ -1949,12 +1982,67 @@ $("#skyb").addEventListener("click", () => { skyMode = {auto: "night", night: "d
 { const rw = document.querySelector(".cab .rwl"); if (rw){ let s = ""; for (let i = 0; i <= 26; i++){ const x = 122 + i * 30, y1 = 104 - i * .385, y2 = 112 - i * .385; s += `<circle cx="${x}" cy="${y1.toFixed(1)}" r="1.5" fill="#ffe7a3"/><circle cx="${x - 2}" cy="${y2.toFixed(1)}" r="1.5" fill="#ffe7a3"/>`; } rw.innerHTML = s + `<circle cx="118" cy="108" r="2.4" fill="#5dff8a"/><circle cx="905" cy="97" r="2.4" fill="#ff4d5e"/>`; } }
 setInterval(applySky, 60000);
 
+/* ---------- frequent flyer club ---------- */
+var FAME = {"prs":[{"n":57,"a":"polMarsol","at":"2026-12-10T19:00:23Z"},{"n":56,"a":"davifergo","at":"2026-12-10T17:54:07Z"},{"n":55,"a":"davifergo","at":"2026-12-08T23:35:00Z"},{"n":54,"a":"polMarsol","at":"2026-12-08T19:52:37Z"},{"n":53,"a":"polMarsol","at":"2026-12-08T10:44:41Z"},{"n":52,"a":"polMarsol","at":"2026-12-08T20:09:07Z"},{"n":29,"a":"davifergo","at":"2026-11-22T21:40:56Z"},{"n":28,"a":"davifergo","at":"2026-11-22T21:16:03Z"},{"n":27,"a":"davifergo","at":"2026-11-22T20:29:24Z"},{"n":26,"a":"polMarsol","at":"2026-11-22T20:16:19Z"},{"n":25,"a":"enricferrera","at":"2026-11-22T19:20:38Z"},{"n":24,"a":"arnaumartinezz","at":"2026-11-22T21:04:12Z"},{"n":23,"a":"hsameer31","at":"2026-11-22T17:47:48Z"},{"n":22,"a":"MRH73","at":"2026-11-22T10:41:21Z"},{"n":21,"a":"davifergo","at":"2026-11-22T18:23:12Z"},{"n":20,"a":"polMarsol","at":"2026-11-22T18:20:35Z"},{"n":19,"a":"davifergo","at":"2026-11-21T18:34:44Z"}],"iss":[{"n":32,"as":["davifergo"],"at":"2026-12-08T23:35:01Z"},{"n":31,"as":["davifergo"],"at":"2026-12-10T17:54:09Z"},{"n":30,"as":["polMarsol"],"at":"2026-12-08T19:52:38Z"},{"n":16,"as":["polMarsol"],"at":"2026-11-21T18:35:55Z"},{"n":14,"as":["davifergo","enricferrera","hsameer31","jor-pas-fon","polMarsol","arnaumartinezz"],"at":"2026-11-21T18:36:54Z"},{"n":13,"as":["polMarsol"],"at":"2026-12-08T20:09:08Z"},{"n":12,"as":["davifergo"],"at":"2026-11-22T21:16:05Z"},{"n":11,"as":["davifergo","polMarsol"],"at":"2026-11-22T20:16:20Z"},{"n":10,"as":["arnaumartinezz"],"at":"2026-11-22T21:04:13Z"},{"n":9,"as":["enricferrera"],"at":"2026-11-22T19:20:40Z"},{"n":8,"as":["davifergo","arnaumartinezz"],"at":"2026-11-22T18:23:15Z"},{"n":7,"as":["polMarsol"],"at":"2026-11-22T18:20:37Z"},{"n":6,"as":["davifergo"],"at":"2026-11-22T18:23:14Z"},{"n":5,"as":["hsameer31"],"at":"2026-11-22T17:47:50Z"},{"n":4,"as":["MRH73"],"at":"2026-11-22T10:41:23Z"},{"n":3,"as":["MRH73"],"at":"2026-11-21T22:15:39Z"},{"n":2,"as":["MRH73","davifergo","enricferrera","hsameer31","polMarsol","arnaumartinezz"],"at":"2026-11-22T21:06:31Z"},{"n":1,"as":["davifergo"],"at":"2026-11-21T18:34:45Z"}]}; let ffLive = false, ffSeen = false;
+const MI_PR = 500, MI_ISS = 300;
+const TIERS = [[6000, "t4", both("Platinum", "Platino")], [3000, "t3", both("Gold", "Oro")], [1000, "t2", both("Silver", "Plata")], [0, "t1", both("Blue", "Azul")]];
+function fameFrom(list){
+  const prs = [], iss = [];
+  list.forEach(x => {
+    if (x.pull_request){ if (x.pull_request.merged_at) prs.push({n: x.number, a: x.user && x.user.login, at: x.pull_request.merged_at}); return; }
+    if (x.state === "closed" && (x.state_reason || "completed") === "completed") iss.push({n: x.number, as: (x.assignees || []).map(a => a.login), at: x.closed_at});
+  });
+  return {prs, iss};
+}
+function fameRows(){
+  const rows = TEAM.map(l => {
+    const p = FAME.prs.filter(x => x.a === l), i = FAME.iss.filter(x => x.as.includes(l));
+    const last = [...p.map(x => ({...x, k: "pr"})), ...i.map(x => ({...x, k: "is"}))].sort((a, b) => b.at.localeCompare(a.at))[0];
+    return {l, p: p.length, i: i.length, mi: p.length * MI_PR + i.length * MI_ISS, last};
+  }).sort((a, b) => b.mi - a.mi || a.l.localeCompare(b.l));
+  rows.forEach((r, k) => r.rk = k && rows[k - 1].mi === r.mi ? rows[k - 1].rk : k + 1);
+  return rows;
+}
+const ago = iso => { const d = Math.round((Date.parse(iso) - Date.now()) / 86400000); const f = new Intl.RelativeTimeFormat(L === "es" ? "es" : "en", {numeric: "auto"}); return Math.abs(d) < 1 ? f.format(Math.round((Date.parse(iso) - Date.now()) / 3600000), "hour") : f.format(d, "day"); };
+const fmtMi = n => n.toLocaleString(L === "es" ? "es-ES" : "en-GB");
+function renderFame(){
+  if (!FAME) return;
+  const rows = fameRows(), top = Math.max(1, rows[0].mi);
+  $("#ffl").innerHTML = rows.map(r => {
+    const tier = TIERS.find(x => r.mi >= x[0]);
+    const last = r.last ? `${esc(tr(r.last.k === "pr" ? both("last landing: PR", "último aterrizaje: PR") : both("last landing: issue", "último aterrizaje: issue")))} #${r.last.n} · ${esc(ago(r.last.at))}` : esc(tr(both("still on the ground", "todavía en tierra")));
+    return `<li><button type="button" data-u="${esc(r.l)}" aria-pressed="${r.l === bpUser}"><span class="rk">${r.rk}</span><img src="https://avatars.githubusercontent.com/${encodeURIComponent(r.l)}?s=92" alt="" width="46" height="46" loading="lazy">
+<span class="ffwho"><span class="nm">${esc(r.l)}<span class="tier ${tier[1]}">${esc(tr(tier[2]))}</span></span><span class="ffbar"><i data-w="${(r.mi / top * 100).toFixed(1)}"></i></span>
+<span class="det"><b>${r.p}</b> PR${r.p === 1 ? "" : "s"} · <b>${r.i}</b> issue${r.i === 1 ? "" : "s"} · ${last}</span></span>
+<span class="mi" data-mi="${r.mi}">${fmtMi(ffSeen || REDUCED ? r.mi : 0)}<small>${esc(tr(both("miles", "millas")))}</small></span></button></li>`;
+  }).join("");
+  $("#ffsrc").textContent = tr(ffLive ? both("Live from GitHub.", "En directo desde GitHub.") : both("Snapshot from 10/12/2026; it updates when GitHub answers.", "Copia del 10/12/2026; se actualiza cuando GitHub responde."));
+  if (ffSeen || REDUCED) ffFill(false);
+}
+function ffFill(anim){
+  $$("#ffl .ffbar i").forEach(b => b.style.width = b.dataset.w + "%");
+  $$("#ffl .mi").forEach(m => {
+    const to = +m.dataset.mi, small = m.querySelector("small").outerHTML;
+    if (!anim){ m.innerHTML = fmtMi(to) + small; return; }
+    const st = performance.now();
+    const step = now => { const e = ease(clamp((now - st) / 1400)); m.innerHTML = fmtMi(Math.round(to * e / 10) * 10) + small; if (e < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+}
+$("#ffl").addEventListener("click", e => {
+  const b = e.target.closest("button[data-u]"); if (!b) return;
+  bpUser = b.dataset.u; renderPass(); $$("#ffl button").forEach(x => x.setAttribute("aria-pressed", x.dataset.u === bpUser));
+  $(".bp-card").scrollIntoView({behavior: REDUCED ? "auto" : "smooth", block: "center"});
+});
+renderFame();
+new IntersectionObserver((es, o) => es.forEach(e => { if (e.isIntersecting){ ffSeen = true; ffFill(!REDUCED); o.disconnect(); } }), {threshold: .35}).observe($("#ffl"));
+
 /* ---------- wiring ---------- */
 function setLang(l, initial){
   L = l === "es" ? "es" : "en";
   document.documentElement.lang = L; document.documentElement.dataset.lang = L;
   $$(".lang button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.set === L)));
-  renderStatic(); render(); radarLang(); renderPass(); applySky(); renderCountdown("lang"); renderProgress("now");
+  renderStatic(); render(); radarLang(); renderPass(); applySky(); renderFame(); renderCountdown("lang"); renderProgress("now");
   if (current) body.innerHTML = modalHTML(current);
   try { localStorage.setItem("atc-lang", L); } catch (e) {}
   if (!initial){ const u = new URL(location.href); u.searchParams.set("lang", L); history.replaceState(null, "", u); }
@@ -1983,9 +2071,9 @@ if (!startLang){ try { startLang = localStorage.getItem("atc-lang"); } catch (e)
 if (!startLang) startLang = (navigator.language || "en").toLowerCase().startsWith("es") ? "es" : "en";
 setLang(startLang, true); setLive();
 requestAnimationFrame(frame);
-fetch("https://api.github.com/repos/IMAS-26-27-Projects/MAS-Practical-Work/issues?state=all&per_page=100")
-  .then(r => r.ok ? r.json() : Promise.reject(r.status))
-  .then(list => { list = list.filter(x => !x.pull_request); if (!list.length) return; loadIssues(list); liveOK = true; setLive(); renderBoard(false); renderPass(); renderProgress(true); })
+Promise.all([1, 2].map(pg => fetch(`https://api.github.com/repos/IMAS-26-27-Projects/MAS-Practical-Work/issues?state=all&per_page=100&page=${pg}`).then(r => r.ok ? r.json() : Promise.reject(r.status))))
+  .then(([a, b]) => a.concat(b))
+  .then(all => { if (all.length){ FAME = fameFrom(all); ffLive = true; renderFame(); } let list = all.filter(x => !x.pull_request); if (!list.length) return; loadIssues(list); liveOK = true; setLive(); renderBoard(false); renderPass(); renderProgress(true); })
   .catch(() => {});
 }
 </script>
