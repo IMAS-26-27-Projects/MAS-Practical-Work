@@ -371,6 +371,52 @@ footer code{background:rgba(255,228,232,.14);color:#ffe8eb}
 .fp-read dd.ok{color:#1e6b45}.fp-read dd.late{color:var(--navy2)}
 @media (max-width:600px){.tprog svg text,#fpplan{display:none}}
 @media (max-width:760px){.fp-read{grid-template-columns:repeat(2,minmax(0,1fr))}.fp-read>div:nth-child(3){border-left:0}.fp-read>div:nth-child(n+3){border-top:1px solid #e3e8ee}}
+/* ---------- night mode ---------- */
+#nightS,.moon,.logol,.rwl{opacity:0;transition:opacity 1.4s var(--ease)}
+.sunc{transition:opacity 1.4s var(--ease)}
+.hero,.kicker,.hero h1,.hero h1 em,.sub,.cap h2,.cap p,.cap .legend-c,.scrollcue{transition:color 1.2s var(--ease),background-color 1.2s var(--ease)}
+#cFar ellipse,#cNear ellipse{transition:fill 1.4s var(--ease)}
+html.night #nightS,html.night .moon{opacity:1}
+html.night .sunc{opacity:0}
+html.night #nightS .tw{animation:tw 3.2s ease-in-out infinite}
+@keyframes tw{50%{opacity:.15}}
+html.night #cFar ellipse{fill:#1f2f4a}
+html.night #cNear ellipse{fill:#16243b}
+html.night .hero{background:#0b1a33}
+html.night .kicker{color:#ff8394}
+html.night .hero h1,html.night .cap h2{color:#f4f7fb}
+html.night .hero h1 em{color:#ff6b80}
+html.night .sub,html.night .cap p,html.night .cap .legend-c{color:#c4d2e3}
+html.night .scrollcue{color:#c4d2e3}
+html.night .btn.line{background:rgba(11,26,51,.5);color:#fff;border-color:#ff6b80}
+html.night #jet .lab text{fill:#f4f7fb;stroke:#0b1a33}
+html.night #gF stop:nth-child(1){stop-color:#aeb9c9}html.night #gF stop:nth-child(2){stop-color:#8e9aac}html.night #gF stop:nth-child(3){stop-color:#6c788b}html.night #gF stop:nth-child(4){stop-color:#465163}
+html.night #gNac stop:nth-child(1){stop-color:#9aa5b6}html.night #gNac stop:nth-child(2){stop-color:#7a8597}html.night #gNac stop:nth-child(3){stop-color:#4c5668}
+html.night #gW stop:nth-child(1){stop-color:#8994a6}html.night #gW stop:nth-child(2){stop-color:#4d586a}
+html.night #gFin stop:nth-child(1){stop-color:#b51a31}html.night #gFin stop:nth-child(2){stop-color:#5e0714}
+#gF stop,#gNac stop,#gW stop,#gFin stop{transition:stop-color 1.4s var(--ease)}
+html.night #skin g[fill="#1b2c48"]{fill:#ffd98a;opacity:1;filter:drop-shadow(0 0 2.5px rgba(255,190,90,.9))}
+html.night .logol{opacity:1}
+html.night #jet circle.blink{filter:drop-shadow(0 0 5px #ff4545) drop-shadow(0 0 12px rgba(255,69,69,.7))}
+html.night #jet circle[fill="#3ddc84"]{filter:drop-shadow(0 0 6px #3ddc84) drop-shadow(0 0 14px rgba(61,220,132,.6))}
+html.night #jet circle.strobe{filter:drop-shadow(0 0 8px #fff) drop-shadow(0 0 22px rgba(255,255,255,.9))}
+html.night #trail{opacity:.35}
+html.night .cab{background:linear-gradient(#040a16,#0b1a33 60%,#1b3254)}
+html.night .cab .field path:first-child{fill:#1e2b2a}
+html.night .cab .field path:nth-child(2){stroke:#2b3a38}
+html.night .cab .field path:nth-child(3){fill:#2a3036}
+html.night .cab .field rect{fill:#1f262d}
+html.night .cab::before{background:repeating-linear-gradient(90deg,transparent 0 calc(20% - 7px),#0d1217 calc(20% - 7px) 20%),linear-gradient(115deg,rgba(255,255,255,.07) 0 18%,transparent 18% 40%,rgba(255,255,255,.03) 40% 46%,transparent 46%)}
+html.night .rwl{opacity:1}
+html.night .cab .dep{filter:drop-shadow(0 0 3px #ff4545)}
+html.night #fpsky stop:nth-child(1){stop-color:#06101f}html.night #fpsky stop:nth-child(2){stop-color:#1b3254}
+#fpsky stop{transition:stop-color 1.4s var(--ease)}
+html.night #fppct,html.night #fpplan text{fill:#e8eef6}html.night #fpplan path{stroke:#e8eef6}html.night #fpall{stroke:#e8eef6}
+.skyb{display:inline-flex;align-items:center;gap:6px;flex:none;background:none;border:1px solid #cbd3de;color:var(--navy2);border-radius:0;padding:5px 9px;font:600 11px var(--sans);letter-spacing:.06em;cursor:pointer;transition:border-color .2s,background .2s}
+.skyb:hover{border-color:var(--navy2)}
+.skyb svg{width:16px;height:16px;display:block}
+@media (max-width:600px){.skyb span{display:none}}
+@media (prefers-reduced-motion:reduce){html.night #nightS .tw{animation:none}}
 /* ---------- radar ---------- */
 .tower{position:relative;margin:0 calc(-1 * clamp(22px,5vw,64px));background:linear-gradient(#131920,#0b0f14 70%);overflow:hidden;isolation:isolate}
 .cab{position:relative;height:clamp(84px,11vw,132px);background:linear-gradient(#4f9fd0,#8ecae6 55%,#d7ecf5);overflow:hidden;border-top:10px solid #0d1217;box-shadow:inset 0 6px 10px -4px rgba(0,0,0,.45)}
@@ -485,6 +531,7 @@ footer code{background:rgba(255,228,232,.14);color:#ffe8eb}
       <a href="#departures"><span class="en">Status</span><span class="es">Estado</span></a>
       <a href="#boarding"><span class="en">Boarding</span><span class="es">Embarque</span></a>
     </nav>
+    <button class="skyb" type="button" id="skyb"></button>
     <div class="lang" role="group" aria-label="Language">
       <button type="button" data-set="en" aria-pressed="true">EN</button>
       <button type="button" data-set="es" aria-pressed="false">ES</button>
@@ -549,7 +596,7 @@ footer code{background:rgba(255,228,232,.14);color:#ffe8eb}
     <p class="lede"><span class="en">Two aircraft fly head-on along the same 30 NM route at FL300. The rings are the 5 NM protected zone of each one. First you see what would happen if nobody acted, then what the flow does about it, with the attempts and decisions of a recorded run.</span><span class="es">Dos aviones vuelan de frente por la misma ruta de 30 NM a FL300. Los anillos son la zona protegida de 5 NM de cada uno. Primero ves qué pasaría si nadie actuara y después qué hace el flow, con los intentos y decisiones de una ejecución grabada.</span></p>
     <div class="tower" id="tower">
       <div class="cab" aria-hidden="true">
-        <svg class="field" viewBox="0 0 1000 120" preserveAspectRatio="none"><path d="M0,86 L1000,80 L1000,120 L0,120 Z" fill="#8fa596"/><path d="M0,86 L1000,80" stroke="#6f8676" stroke-width="1.5"/><path d="M120,104 L900,94 L905,100 L118,112 Z" fill="#5d666e"/><path d="M160,107 L860,98" stroke="#e8edf1" stroke-width="1" stroke-dasharray="14 12"/><g fill="#ffd27a"><circle cx="118" cy="108" r="1.6"/><circle cx="905" cy="97" r="1.6"/></g><rect x="40" y="66" width="70" height="20" fill="#7d8a94"/><rect x="48" y="58" width="22" height="8" fill="#6d7a84"/><rect x="930" y="62" width="40" height="20" fill="#7d8a94"/></svg>
+        <svg class="field" viewBox="0 0 1000 120" preserveAspectRatio="none"><path d="M0,86 L1000,80 L1000,120 L0,120 Z" fill="#8fa596"/><path d="M0,86 L1000,80" stroke="#6f8676" stroke-width="1.5"/><path d="M120,104 L900,94 L905,100 L118,112 Z" fill="#5d666e"/><path d="M160,107 L860,98" stroke="#e8edf1" stroke-width="1" stroke-dasharray="14 12"/><g fill="#ffd27a"><circle cx="118" cy="108" r="1.6"/><circle cx="905" cy="97" r="1.6"/></g><g class="rwl"></g><rect x="40" y="66" width="70" height="20" fill="#7d8a94"/><rect x="48" y="58" width="22" height="8" fill="#6d7a84"/><rect x="930" y="62" width="40" height="20" fill="#7d8a94"/></svg>
         <svg class="dep" viewBox="-14 -12 28 24"><path d="M-10,-1.4 L7,-1.4 L11,0 L7,1.4 L-10,1.4 Z M-2,-1.4 L-7,-10 L-3.5,-10 L4,-1.4 Z M-2,1.4 L-7,10 L-3.5,10 L4,1.4 Z M-10,-1.4 L-12.5,-5 L-10,-5 L-7,-1.4 Z M-10,1.4 L-12.5,5 L-10,5 L-7,1.4 Z" fill="#c8102e"/></svg>
       </div>
       <div class="console">
@@ -892,12 +939,17 @@ function md(src){
 function drawSky(){
   const svg = $("#sky");
   let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  let stars = ""; for (let i = 0; i < 150; i++){ const r = .5 + rnd() * 1.3; stars += `<circle class="${rnd() < .22 ? "tw" : ""}" style="animation-delay:${(rnd() * 4).toFixed(2)}s" cx="${(rnd() * 1600).toFixed(0)}" cy="${(rnd() * 620).toFixed(0)}" r="${r.toFixed(2)}" fill="#fff" opacity="${(.35 + rnd() * .6).toFixed(2)}"/>`; }
   const cloud = (cx, cy, w, fill, op) => { let s = ""; for (let i = 0; i < 7; i++){ const x = cx + (rnd() - .5) * w, r = 30 + rnd() * w * .18; s += `<ellipse cx="${x.toFixed(0)}" cy="${(cy - rnd() * r * .5).toFixed(0)}" rx="${(r * 1.7).toFixed(0)}" ry="${(r * .62).toFixed(0)}"/>`; } return `<g fill="${fill}" opacity="${op}">${s}</g>`; };
   svg.innerHTML = `<defs>
     <linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f95d3"/><stop offset=".45" stop-color="#8cc6ec"/><stop offset=".8" stop-color="#d4ebf8"/><stop offset="1" stop-color="#eef7fc"/></linearGradient>
+    <linearGradient id="skN" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#040a16"/><stop offset=".5" stop-color="#0b1a33"/><stop offset=".85" stop-color="#1b3254"/><stop offset="1" stop-color="#2c4468"/></linearGradient>
+    <radialGradient id="glowM" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#cfe2ff" stop-opacity=".35"/><stop offset=".35" stop-color="#cfe2ff" stop-opacity=".1"/><stop offset="1" stop-color="#cfe2ff" stop-opacity="0"/></radialGradient>
+    <mask id="mMoon"><circle cx="1320" cy="150" r="38" fill="#fff"/><circle cx="1336" cy="138" r="33" fill="#000"/></mask>
     <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffffff" stop-opacity=".95"/><stop offset=".3" stop-color="#ffffff" stop-opacity=".35"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>
   <rect width="1600" height="900" fill="url(#sk)"/>
-  <g id="sun"><circle cx="1320" cy="150" r="330" fill="url(#glow)"/><circle cx="1320" cy="150" r="46" fill="#fffdf5"/></g>
+  <g id="nightS"><rect width="1600" height="900" fill="url(#skN)"/>${stars}</g>
+  <g id="sun"><g class="sunc"><circle cx="1320" cy="150" r="330" fill="url(#glow)"/><circle cx="1320" cy="150" r="46" fill="#fffdf5"/></g><g class="moon"><circle cx="1320" cy="150" r="190" fill="url(#glowM)"/><circle cx="1320" cy="150" r="38" fill="#f3efe1" mask="url(#mMoon)"/></g></g>
   <g id="cFar">${cloud(300, 700, 520, "#ffffff", .55)}${cloud(1000, 730, 700, "#f4faff", .6)}${cloud(1550, 690, 420, "#ffffff", .55)}${cloud(2100, 720, 600, "#f4faff", .55)}</g>
   <g id="cNear">${cloud(160, 900, 700, "#ffffff", .96)}${cloud(900, 935, 900, "#f6fbfe", .97)}${cloud(1500, 910, 600, "#ffffff", .96)}${cloud(2200, 925, 800, "#f6fbfe", .97)}</g>`;
 }
@@ -928,6 +980,7 @@ function jetSVG(){
     <linearGradient id="gCab" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf7ef"/><stop offset=".7" stop-color="#f1e8d8"/><stop offset=".72" stop-color="#5b6576"/><stop offset=".75" stop-color="#e5e9ef"/><stop offset="1" stop-color="#cfd6e0"/></linearGradient>
     <linearGradient id="gTrail" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#fff6e6" stop-opacity=".9"/><stop offset="1" stop-color="#fff6e6" stop-opacity="0"/></linearGradient>
     <linearGradient id="gGold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#c8102e" stop-opacity="0"/><stop offset=".12" stop-color="#c8102e"/><stop offset=".9" stop-color="#e8485f"/><stop offset="1" stop-color="#e8485f" stop-opacity="0"/></linearGradient>
+    <radialGradient id="gLogo" cx=".5" cy=".85" r=".6"><stop offset="0" stop-color="#fff6dc" stop-opacity=".55"/><stop offset="1" stop-color="#fff6dc" stop-opacity="0"/></radialGradient>
     <clipPath id="cF"><path d="${FUS}"/></clipPath><clipPath id="cG"><rect x="0" y="188" width="1200" height="140"/></clipPath>
   </defs>
   <g id="trail"><rect x="-1700" y="212" width="2310" height="5" fill="url(#gTrail)"/><rect x="-1400" y="221" width="2010" height="3" fill="url(#gTrail)" opacity=".6"/></g>
@@ -937,6 +990,7 @@ function jetSVG(){
     <path d="M100,16 L78,121" stroke="rgba(255,255,255,.16)" stroke-width="1.5"/>
     <g transform="translate(160 62)"><circle r="21" fill="none" stroke="#fff" stroke-width="2.2"/><circle r="11" fill="none" stroke="#fff" stroke-width="1.4" opacity=".7"/><path d="M-15,9 L15,-9" stroke="#fff" stroke-width="2.2"/><circle cx="8" cy="-4.8" r="3.4" fill="#fff"/></g>
   </g>
+  <path class="logol" d="M250,113 L150,14 Q146,10 139,10 L101,10 Q95,10 94,16 L70,124 Z" fill="url(#gLogo)"/>
   <path d="${FUS}" fill="url(#gF)"/>
   <path d="M280,111.2 L1000,111.2 C1062,111.2 1104,119 1130,134" fill="none" stroke="#fff7e8" stroke-width="1.6" opacity=".9"/>
   <path d="M360,189 L1060,189" stroke="#8994a5" stroke-width="1.2" opacity=".6"/>
@@ -1876,12 +1930,31 @@ function fpGo(k, anim){
 renderProgress(false);
 new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && !fpSeen){ fpSeen = true; fpGo(fpTarget, true); } }), {threshold: .5}).observe($("#tprog"));
 
+/* ---------- night mode: automatic by local time, with a manual override ---------- */
+const SKY_ICON = {night: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.8 1.6A6.6 6.6 0 1 0 14.4 11 5.4 5.4 0 0 1 10.8 1.6Z" fill="currentColor"/></svg>`,
+  day: `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.3" fill="currentColor"/><g stroke="currentColor" stroke-width="1.5">${[0, 45, 90, 135, 180, 225, 270, 315].map(a => { const c = Math.cos(a * Math.PI / 180), s = Math.sin(a * Math.PI / 180); return `<line x1="${(8 + c * 5.2).toFixed(1)}" y1="${(8 + s * 5.2).toFixed(1)}" x2="${(8 + c * 7.2).toFixed(1)}" y2="${(8 + s * 7.2).toFixed(1)}"/>`; }).join("")}</g></svg>`};
+let skyMode = "auto";
+try { skyMode = sessionStorage.getItem("atc-sky") || "auto"; } catch (e) {}
+{ const q = new URLSearchParams(location.search).get("sky"); if (["auto", "day", "night"].includes(q)) skyMode = q; }
+const isNightHour = () => { const h = new Date().getHours(); return h >= 20 || h < 7; };
+function applySky(){
+  const night = skyMode === "night" || (skyMode === "auto" && isNightHour());
+  document.documentElement.classList.toggle("night", night);
+  const b = $("#skyb"), lab = {auto: both("Auto", "Auto"), day: both("Day", "Día"), night: both("Night", "Noche")}[skyMode];
+  b.innerHTML = `${SKY_ICON[night ? "night" : "day"]}<span>${esc(tr(lab))}</span>`;
+  b.title = tr(skyMode === "auto" ? both("Sky follows your local time (night from 20:00 to 07:00). Click to force night.", "El cielo sigue tu hora local (noche de 20:00 a 07:00). Pulsa para forzar la noche.") : skyMode === "night" ? both("Night forced. Click to force day.", "Noche forzada. Pulsa para forzar el día.") : both("Day forced. Click to go back to automatic.", "Día forzado. Pulsa para volver a automático."));
+  b.setAttribute("aria-label", b.title);
+}
+$("#skyb").addEventListener("click", () => { skyMode = {auto: "night", night: "day", day: "auto"}[skyMode]; try { sessionStorage.setItem("atc-sky", skyMode); } catch (e) {} applySky(); });
+{ const rw = document.querySelector(".cab .rwl"); if (rw){ let s = ""; for (let i = 0; i <= 26; i++){ const x = 122 + i * 30, y1 = 104 - i * .385, y2 = 112 - i * .385; s += `<circle cx="${x}" cy="${y1.toFixed(1)}" r="1.5" fill="#ffe7a3"/><circle cx="${x - 2}" cy="${y2.toFixed(1)}" r="1.5" fill="#ffe7a3"/>`; } rw.innerHTML = s + `<circle cx="118" cy="108" r="2.4" fill="#5dff8a"/><circle cx="905" cy="97" r="2.4" fill="#ff4d5e"/>`; } }
+setInterval(applySky, 60000);
+
 /* ---------- wiring ---------- */
 function setLang(l, initial){
   L = l === "es" ? "es" : "en";
   document.documentElement.lang = L; document.documentElement.dataset.lang = L;
   $$(".lang button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.set === L)));
-  renderStatic(); render(); radarLang(); renderPass(); renderCountdown("lang"); renderProgress("now");
+  renderStatic(); render(); radarLang(); renderPass(); applySky(); renderCountdown("lang"); renderProgress("now");
   if (current) body.innerHTML = modalHTML(current);
   try { localStorage.setItem("atc-lang", L); } catch (e) {}
   if (!initial){ const u = new URL(location.href); u.searchParams.set("lang", L); history.replaceState(null, "", u); }
