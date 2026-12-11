@@ -314,14 +314,14 @@ Meeting agendas and minutes are kept in [`docs/minutes/`](docs/minutes/) and in 
 
 | Member | GitHub | Role |
 |---|---|---|
-| Pol Marsol | [@polMarsol](https://github.com/polMarsol) | Coordinator |
-| David Fernández | [@davifergo](https://github.com/davifergo) | Secretary |
+| Pol Marsol | [@polMarsol](https://github.com/polMarsol) | Coordinator; testing and CI |
+| David Fernández | [@davifergo](https://github.com/davifergo) | Secretary; report supervisor for the final delivery ([#50](../../issues/50)) |
 | Arnau Martínez | [@arnaumartinezz](https://github.com/arnaumartinezz) | Slides editor |
-| Enric Ferrera | [@enricferrera](https://github.com/enricferrera) | |
-| Miguel Ruiz | [@MRH73](https://github.com/MRH73) | |
-| Samir Hamada | [@hsameer31](https://github.com/hsameer31) | |
+| Enric Ferrera | [@enricferrera](https://github.com/enricferrera) | To be confirmed |
+| Miguel Ruiz | [@MRH73](https://github.com/MRH73) | Testing and CI, with Pol; supports the tools and the crew definitions |
+| Samir Hamada | [@hsameer31](https://github.com/hsameer31) | To be confirmed |
 
-All members co-edit the reports.
+Roles still open: tools lead, scenarios and data, and final report editor (shared with David if wanted). All members co-edit the reports.
 
 ## References
 
