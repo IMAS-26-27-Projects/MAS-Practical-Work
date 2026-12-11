@@ -57,6 +57,7 @@ button{font:inherit;cursor:pointer}
 .cap3{top:auto;bottom:22vh;text-align:center;left:0;right:0;margin:0 auto}
 .cap3 h2{margin-bottom:16px}
 .cta{display:flex;flex-wrap:wrap;gap:12px}
+@media (max-width:600px){.cta .lg{display:none}}
 .cap3 .cta{justify-content:center}
 .scrollcue{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--navy2)}
 .scrollcue i{width:22px;height:34px;border:1.5px solid var(--navy2);border-radius:0;position:relative}
@@ -396,6 +397,11 @@ footer code{background:rgba(255,228,232,.14);color:#ffe8eb}
 .ff .det b{color:var(--ink);font-weight:600}
 .ff .mi{font:600 22px/1 var(--mono);color:var(--ink);text-align:right;white-space:nowrap}
 .ff .mi small{display:block;font:700 10px var(--sans);letter-spacing:.14em;color:var(--muted);margin-top:5px}
+.ff .role{font-size:13.5px;color:var(--navy2);font-weight:600;margin-top:2px}
+.ff .role .gh{font:500 12.5px var(--mono);color:var(--muted)}
+.ff .role.tbc{color:var(--muted);font-weight:500;font-style:italic}
+.ff .ffopen{margin:14px 0 0;padding:12px 14px;background:#f5f8fb;border-left:3px solid var(--navy2);font-size:14px;color:var(--ink)}
+.ff .ffopen b{display:block;font:700 10.5px var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--navy2);margin-bottom:3px}
 .ff .src{margin:14px 0 0;font-size:12.5px;color:var(--muted)}
 @media (max-width:600px){.ff li button{grid-template-columns:30px 38px minmax(0,1fr);padding:12px 4px}.ff img{width:38px;height:38px}.ff .rk{font-size:20px}.ff .mi{grid-column:2/-1;text-align:left;font-size:18px}.ff .mi small{display:inline;margin-left:6px}}
 /* ---------- night mode ---------- */
@@ -579,6 +585,7 @@ html.night #fppct,html.night #fpplan text{fill:#e8eef6}html.night #fpplan path{s
         <div class="cta">
           <a class="btn gold" href="#simulator"><span class="en">Run a scenario</span><span class="es">Ejecutar un escenario</span> →</a>
           <button class="btn line" type="button" id="lookin"><span class="en">Look inside</span><span class="es">Ver por dentro</span> ↓</button>
+          <a class="btn line en" href="project-guide-en.pdf" target="_blank" rel="noopener">Project guide<span class="lg"> (PDF)</span></a><a class="btn line es" href="guia-proyecto-es.pdf" target="_blank" rel="noopener">Guía<span class="lg"> del proyecto</span> (PDF)</a>
         </div>
       </div>
       <div class="cap" id="h2" aria-live="polite">
@@ -758,9 +765,10 @@ html.night #fppct,html.night #fpplan text{fill:#e8eef6}html.night #fpplan path{s
       <span class="msg" id="bpmsg" aria-live="polite"></span>
     </div>
     <section class="ff" aria-labelledby="ffh">
-      <h3 id="ffh"><span class="en">Frequent flyer club</span><span class="es">Club de viajeros frecuentes</span></h3>
-      <p class="note"><span class="en">Every merged pull request is worth 500 miles and every closed issue you were assigned 300. Counted live from GitHub across the whole project; tap a name to see their boarding pass.</span><span class="es">Cada pull request fusionada vale 500 millas y cada issue cerrada que llevabas asignada, 300. Se cuenta en directo desde GitHub en todo el proyecto; pulsa un nombre para ver su tarjeta de embarque.</span></p>
+      <h3 id="ffh"><span class="en">The crew and their miles</span><span class="es">La tripulación y sus millas</span></h3>
+      <p class="note"><span class="en">Each member's role in the project, and their frequent flyer miles: every merged pull request is worth 500 miles and every closed issue you were assigned 300. Counted live from GitHub across the whole project; tap a name to see their boarding pass.</span><span class="es">El rol de cada miembro en el proyecto y sus millas de viajero frecuente: cada pull request fusionada vale 500 millas y cada issue cerrada que llevabas asignada, 300. Se cuenta en directo desde GitHub en todo el proyecto; pulsa un nombre para ver su tarjeta de embarque.</span></p>
       <ol id="ffl"></ol>
+      <p class="ffopen" id="ffopen"></p>
       <p class="src" id="ffsrc"></p>
     </section>
     <div class="folio"><span>Team 11</span><span>8 / 8</span></div>
@@ -771,7 +779,7 @@ html.night #fppct,html.night #fpplan text{fill:#e8eef6}html.night #fpplan path{s
 <footer>
   <div class="in">
     <span><span class="en">Team 11 · Introduction to Multi-Agent Systems, Master in Artificial Intelligence, URV 2026-27. Runs recorded from <code>main</code> on 10/12/2026.</span><span class="es">Team 11 · Introduction to Multi-Agent Systems, Máster en Inteligencia Artificial, URV 2026-27. Ejecuciones grabadas desde <code>main</code> a 10/12/2026.</span></span>
-    <span><a href="https://github.com/IMAS-26-27-Projects/MAS-Practical-Work"><span class="en">Repository</span><span class="es">Repositorio</span></a> · <a href="flow_plot/crewai_flow.html">CrewAI plot</a> · <a href="#" id="print"><span class="en">Print as PDF</span><span class="es">Imprimir en PDF</span></a></span>
+    <span><a href="https://github.com/IMAS-26-27-Projects/MAS-Practical-Work"><span class="en">Repository</span><span class="es">Repositorio</span></a> · <a href="flow_plot/crewai_flow.html">CrewAI plot</a> · <a class="en" href="project-guide-en.pdf" target="_blank" rel="noopener">Project guide (PDF)</a><a class="es" href="guia-proyecto-es.pdf" target="_blank" rel="noopener">Guía del proyecto (PDF)</a> · <a href="#" id="print"><span class="en">Print as PDF</span><span class="es">Imprimir en PDF</span></a></span>
   </div>
 </footer>
 
@@ -1719,6 +1727,17 @@ $("#pass").addEventListener("click", e => {
 
 /* ---------- boarding pass ---------- */
 const TEAM = ["polMarsol", "davifergo", "MRH73", "enricferrera", "hsameer31", "arnaumartinezz"];
+/* roles as agreed in the forum thread of 8-10/12/2026; null = still to choose */
+const ROLES = {
+  polMarsol: ["Pol Marsol", both("Coordinator · Testing and CI", "Coordinador · Testing y CI")],
+  davifergo: ["David Fernández", both("Secretary · Report supervisor", "Secretario · Supervisor del informe")],
+  arnaumartinezz: ["Arnau Martínez", both("Slides editor", "Editor de las slides")],
+  MRH73: ["Miguel Ruiz", both("Testing and CI · support for tools and crews", "Testing y CI · apoyo en tools y crews")],
+  enricferrera: ["Enric Ferrera", null],
+  hsameer31: ["Samir Hamada", null],
+};
+const OPEN_ROLES = both("Tools lead · Scenarios and data · Final report editor (shared with David if wanted)", "Responsable de tools · Escenarios y datos · Editor del informe final (compartido con David si se quiere)");
+const roleOf = l => ROLES[l] && ROLES[l][1] ? tr(ROLES[l][1]) : tr(both("Role to be confirmed", "Rol por confirmar"));
 const MS = {T1: ["T1", both("Design", "Diseño"), "22 NOV"], T2: ["T2", both("Flow skeleton", "Esqueleto del flow"), "16 DEC"], Final: ["FIN", both("Final delivery", "Entrega final"), "10 JAN"]};
 const MON_ES = {NOV: "NOV", DEC: "DIC", JAN: "ENE"};
 const hashOf = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
@@ -1784,7 +1803,8 @@ async function drawPass(){
     x.strokeStyle = "#c7cfd9"; x.setLineDash([5, 5]); x.lineWidth = 1.4; x.beginPath(); x.moveTo(736, 16); x.lineTo(736, H - 16); x.stroke(); x.setLineDash([]);
     lab(T("Passenger", "Pasajero"), 32, 96); face(32, 108, 72);
     x.font = '600 30px "Playfair Display"'; txt(fit(bpUser, 280), 120, 146, '600 30px "Playfair Display"');
-    txt(landed, 120, 170, '500 12px Montserrat', MUT);
+    x.font = '600 12.5px Montserrat'; txt(fit(roleOf(bpUser), 300), 120, 168, '600 12.5px Montserrat', ROLES[bpUser] && ROLES[bpUser][1] ? RED : MUT);
+    txt(landed, 120, 186, '500 11.5px Montserrat', MUT);
     lab(T("From", "Origen"), 438, 96); lab(T("To", "Destino"), 700, 96, "right");
     txt(P.from[0], 436, 148, '600 42px "Playfair Display"'); txt(P.to[0], 702, 148, '600 42px "Playfair Display"', INK, "right");
     txt(tr(P.from[1]), 438, 170, '500 11.5px Montserrat', MUT); txt(tr(P.to[1]), 700, 170, '500 11.5px Montserrat', MUT, "right");
@@ -1807,7 +1827,8 @@ async function drawPass(){
     x.font = '700 11px Montserrat'; x.fillStyle = "#fff"; x.textAlign = "right"; LS("2.4px"); x.fillText(T("BOARDING PASS", "TARJETA DE EMBARQUE"), 564, 45); LS("0px");
     lab(T("Passenger", "Pasajero"), 40, 124); face(40, 138, 88);
     x.font = '600 34px "Playfair Display"'; txt(fit(bpUser, 390), 148, 180, '600 34px "Playfair Display"');
-    txt(landed, 148, 206, '500 14px Montserrat', MUT);
+    x.font = '600 15px Montserrat'; txt(fit(roleOf(bpUser), 410), 148, 206, '600 15px Montserrat', ROLES[bpUser] && ROLES[bpUser][1] ? RED : MUT);
+    txt(landed, 148, 230, '500 13.5px Montserrat', MUT);
     lab(T("From", "Origen"), 40, 272); lab(T("To", "Destino"), 560, 272, "right");
     txt(P.from[0], 38, 332, '600 58px "Playfair Display"'); txt(P.to[0], 562, 332, '600 58px "Playfair Display"', INK, "right");
     txt(tr(P.from[1]), 40, 358, '500 14px Montserrat', MUT); txt(tr(P.to[1]), 560, 358, '500 14px Montserrat', MUT, "right");
@@ -2012,10 +2033,11 @@ function renderFame(){
     const tier = TIERS.find(x => r.mi >= x[0]);
     const last = r.last ? `${esc(tr(r.last.k === "pr" ? both("last landing: PR", "último aterrizaje: PR") : both("last landing: issue", "último aterrizaje: issue")))} #${r.last.n} · ${esc(ago(r.last.at))}` : esc(tr(both("still on the ground", "todavía en tierra")));
     return `<li><button type="button" data-u="${esc(r.l)}" aria-pressed="${r.l === bpUser}"><span class="rk">${r.rk}</span><img src="https://avatars.githubusercontent.com/${encodeURIComponent(r.l)}?s=92" alt="" width="46" height="46" loading="lazy">
-<span class="ffwho"><span class="nm">${esc(r.l)}<span class="tier ${tier[1]}">${esc(tr(tier[2]))}</span></span><span class="ffbar"><i data-w="${(r.mi / top * 100).toFixed(1)}"></i></span>
+<span class="ffwho"><span class="nm">${esc(ROLES[r.l] ? ROLES[r.l][0] : r.l)}<span class="tier ${tier[1]}">${esc(tr(tier[2]))}</span></span><span class="role${ROLES[r.l] && ROLES[r.l][1] ? "" : " tbc"}"><span class="gh">@${esc(r.l)}</span> · ${esc(roleOf(r.l))}</span><span class="ffbar"><i data-w="${(r.mi / top * 100).toFixed(1)}"></i></span>
 <span class="det"><b>${r.p}</b> PR${r.p === 1 ? "" : "s"} · <b>${r.i}</b> issue${r.i === 1 ? "" : "s"} · ${last}</span></span>
 <span class="mi" data-mi="${r.mi}">${fmtMi(ffSeen || REDUCED ? r.mi : 0)}<small>${esc(tr(both("miles", "millas")))}</small></span></button></li>`;
   }).join("");
+  $("#ffopen").innerHTML = `<b>${esc(tr(both("Roles still open", "Roles aún libres")))}</b> ${esc(tr(OPEN_ROLES))}`;
   $("#ffsrc").textContent = tr(ffLive ? both("Live from GitHub.", "En directo desde GitHub.") : both("Snapshot from 10/12/2026; it updates when GitHub answers.", "Copia del 10/12/2026; se actualiza cuando GitHub responde."));
   if (ffSeen || REDUCED) ffFill(false);
 }
