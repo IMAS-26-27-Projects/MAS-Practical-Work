@@ -205,6 +205,7 @@ def test_02_has_the_analyst_classification(tmp_path):
     run("sample_conflict_2", tmp_path)
     surveillance = read_output(tmp_path / "02_surveillance.json", SurveillanceOutput)
     assert [c.conflict_id for c in surveillance.conflicts] == ["AC1-AC2@112.5", "AC1-AC2@337.5"]
-    assert {(c.conflict_type, c.severity) for c in surveillance.conflicts} == {
-        ("head_on", "medium")
-    }
+    assert [(c.conflict_type, c.severity) for c in surveillance.conflicts] == [
+        ("head_on", "critical"),  # less than 5 minutes away
+        ("head_on", "high"),
+    ]

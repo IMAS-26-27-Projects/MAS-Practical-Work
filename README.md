@@ -285,7 +285,9 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 │   ├── crews/                      one folder per crew: config/agents.yaml, config/tasks.yaml, <crew>.py
 │   └── tools/
 │       ├── conflict_detection.py   deterministic detector (no LLM), Pydantic models
-│       └── conflict_tool.py        CrewAI BaseTool wrapper of the detector
+│       ├── conflict_tool.py        CrewAI BaseTool wrapper of the detector
+│       ├── severity.py             SeverityTool: type, severity and order of the conflicts
+│       └── zones.py                distance to the constraint zones, nearby zones
 ├── data/scenarios/                 one folder per scenario
 ├── tests/                          pytest suite (no LLM unless marked)
 ├── scripts/
