@@ -102,27 +102,39 @@ def load_flight_plans(path: str | Path) -> list[FlightPlan]:
 # --------------------------------------------------------------------------- geometry
 
 
-def build_trajectory(
-    plan: FlightPlan, aircraft: Aircraft, graph: nx.Graph
-) -> list[TrajectoryPoint]:
-    """Time-stamped trajectory: constant speed and altitude, straight segments,
-    equirectangular projection centred on the mean of all graph nodes."""
+Point = tuple[float, float]
+
+
+def project(graph: nx.Graph, latitude: float, longitude: float) -> Point:
+    """Local plane in nautical miles: equirectangular projection centred on the mean of all
+    graph nodes. Everything that is compared with a trajectory must use it."""
     latitudes = [float(n["latitude"]) for n in graph.nodes.values()]
     longitudes = [float(n["longitude"]) for n in graph.nodes.values()]
     lat0 = sum(latitudes) / len(latitudes)
     lon0 = sum(longitudes) / len(longitudes)
+    return (longitude - lon0) * 60.0 * math.cos(math.radians(lat0)), (latitude - lat0) * 60.0
 
+
+def node_position(graph: nx.Graph, node_id: str) -> Point:
+    node = graph.nodes[node_id]
+    return project(graph, float(node["latitude"]), float(node["longitude"]))
+
+
+def build_trajectory(
+    plan: FlightPlan, aircraft: Aircraft, graph: nx.Graph
+) -> list[TrajectoryPoint]:
+    """Time-stamped trajectory: constant speed and altitude, straight segments,
+    positions in the local plane of :func:`project`."""
     trajectory: list[TrajectoryPoint] = []
     current_time = plan.departure_time_s
     for i, node_id in enumerate(plan.route):
-        node = graph.nodes[node_id]
-        lat, lon = float(node["latitude"]), float(node["longitude"])
+        x_nm, y_nm = node_position(graph, node_id)
         trajectory.append(
             TrajectoryPoint(
                 node_id=node_id,
                 time_s=current_time,
-                x_nm=(lon - lon0) * 60.0 * math.cos(math.radians(lat0)),
-                y_nm=(lat - lat0) * 60.0,
+                x_nm=x_nm,
+                y_nm=y_nm,
                 altitude_ft=plan.cruise_altitude_ft,
             )
         )

@@ -331,7 +331,6 @@ class ClassifiedConflict(BaseModel):
         default_factory=dict,
         description="FPO handling rules of the aircraft involved, by aircraft id",
     )
-    # TODO(#40): filled from the zones of 01b; empty until then (there is no 01b step yet).
     nearby_zones: list[str] = Field(
         default_factory=list,
         description="Ids of the constraint zones of 01b to keep in mind when solving it",
