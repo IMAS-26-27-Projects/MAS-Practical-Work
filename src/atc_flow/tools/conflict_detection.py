@@ -263,6 +263,58 @@ def detect_conflicts(
     return result
 
 
+def _separation_at(
+    traj1: list[TrajectoryPoint], traj2: list[TrajectoryPoint], time_s: float
+) -> tuple[float, float]:
+    """Horizontal (NM) and vertical (ft) separation when both aircraft are flying."""
+    positions = []
+    for trajectory in (traj1, traj2):
+        legs = zip(trajectory[:-1], trajectory[1:], strict=True)
+        p0, p1 = next(leg for leg in legs if time_s <= leg[1].time_s)
+        positions.append(position_at(p0, p1, time_s))
+    (x1, y1, alt1), (x2, y2, alt2) = positions
+    return math.hypot(x1 - x2, y1 - y2), abs(alt1 - alt2)
+
+
+def group_encounters(
+    detection: DetectionResult, trajectories: dict[str, list[TrajectoryPoint]]
+) -> list[list[Conflict]]:
+    """Group the conflicts of :func:`detect_conflicts` that are one single loss of separation.
+
+    The detector returns one conflict per pair of route segments, so two aircraft that stay too
+    close along several segments give several conflicts. Two consecutive conflicts of a pair are
+    the same encounter if the separation is not recovered between them. Within a pair of segments
+    the distance is a convex function of time, so checking the waypoints in between is enough.
+    """
+    by_pair: dict[tuple[str, str], list[Conflict]] = {}
+    for conflict in detection.conflicts:
+        by_pair.setdefault((conflict.aircraft_1, conflict.aircraft_2), []).append(conflict)
+
+    encounters: list[list[Conflict]] = []
+    for (ac1, ac2), conflicts in by_pair.items():
+        traj1, traj2 = trajectories[ac1], trajectories[ac2]
+        waypoint_times = [p.time_s for p in [*traj1, *traj2]]
+        conflicts = sorted(conflicts, key=lambda c: c.time_s)
+        group = [conflicts[0]]
+        for previous, current in zip(conflicts[:-1], conflicts[1:], strict=True):
+            separations = [
+                _separation_at(traj1, traj2, t)
+                for t in waypoint_times
+                if previous.time_s < t < current.time_s
+            ]
+            if all(
+                horizontal <= detection.lateral_threshold_nm
+                and vertical <= detection.vertical_threshold_ft
+                for horizontal, vertical in separations
+            ):
+                group.append(current)
+            else:
+                encounters.append(group)
+                group = [current]
+        encounters.append(group)
+    return encounters
+
+
 def detect_conflicts_in_scenario(scenario_dir: str | Path, **thresholds: float) -> DetectionResult:
     """Run the detector on a folder with airspace.graphml, aircraft.json, flight_plans.json."""
     scenario_dir = Path(scenario_dir)

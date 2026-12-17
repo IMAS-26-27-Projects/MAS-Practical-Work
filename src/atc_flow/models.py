@@ -319,7 +319,9 @@ class ClassifiedConflict(BaseModel):
     severity: Severity | None = Field(
         None, description="Set by the Conflict Analyst; None until classified"
     )
-    time_to_conflict_s: float = Field(ge=0, description="Seconds from scenario start")
+    time_to_conflict_s: float = Field(
+        ge=0, description="Seconds from scenario start to the first detection of the conflict"
+    )
     priority_aircraft: list[str] = Field(
         default_factory=list, description="Aircraft involved with a priority or emergency level"
     )

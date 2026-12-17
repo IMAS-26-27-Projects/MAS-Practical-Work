@@ -1,6 +1,7 @@
 """SeverityTool: type, severity, order and context of the conflicts (issue #40)."""
 
 import json
+import random
 from pathlib import Path
 
 import networkx as nx
@@ -24,7 +25,13 @@ from atc_flow.models import (
     ZoneConflict,
     write_output,
 )
-from atc_flow.tools.conflict_detection import Aircraft, Conflict, FlightPlan
+from atc_flow.tools.conflict_detection import (
+    Aircraft,
+    Conflict,
+    FlightPlan,
+    _separation_at,
+    build_trajectory,
+)
 from atc_flow.tools.severity import SeverityTool, classify_conflicts, detect_with_context
 from atc_flow.tools.zones import nearby_zones, zone_distance_nm
 
@@ -232,6 +239,99 @@ def test_routes_that_cross_at_a_waypoint_are_one_conflict(graph):
     assert conflict.aircraft_conflict.segment_1 == ["W", "X"]
     (label,) = classify_conflicts(found, graph).classifications
     assert label.conflict_type == "crossing"
+
+
+@pytest.fixture
+def airway() -> nx.DiGraph:
+    """P0 to P5 in a line of 30 NM legs (both ways), crossed at P2 by N-P2-S."""
+    g = nx.DiGraph()
+    for i in range(6):
+        g.add_node(f"P{i}", latitude=0.0, longitude=i * 0.5)
+    g.add_node("N", latitude=0.5, longitude=1.0)
+    g.add_node("S", latitude=-0.5, longitude=1.0)
+    for a, b in [*((f"P{i}", f"P{i + 1}") for i in range(5)), ("N", "P2"), ("P2", "S")]:
+        g.add_edge(a, b, distance_nm=30.0)
+        g.add_edge(b, a, distance_nm=30.0)
+    return g
+
+
+LINE = [f"P{i}" for i in range(6)]
+
+
+def encounters(graph, *flights, zones=()):
+    """Flights are (route, departure_s, speed_kt); returns the conflicts of 02."""
+    data = DataManagementOutput(
+        scenario_dir="unused",
+        aircraft=[{"id": f"AC{i}", "speed_kt": f[2]} for i, f in enumerate(flights, 1)],
+        flight_plans=[
+            FlightPlan(
+                aircraft_id=f"AC{i}", route=f[0], departure_time_s=f[1], cruise_altitude_ft=30000
+            )
+            for i, f in enumerate(flights, 1)
+        ],
+    )
+    return detect_with_context(data, AirspaceConstraintsOutput(zones=list(zones)), graph).conflicts
+
+
+def test_following_along_several_segments_is_one_conflict(airway):
+    end = zone("END", CircleArea(center=LatLon(latitude=0, longitude=2.5), radius_nm=1))
+    (c,) = encounters(airway, (LINE, 0, 480), (LINE, 30, 480), zones=[end])
+    assert c.time_to_conflict_s == 30
+    assert c.aircraft_conflict.horizontal_distance_nm == pytest.approx(4.0)
+    assert c.nearby_zones == ["END"]  # near the last segments, not the first ones
+
+
+def test_crossing_close_to_a_waypoint_is_one_conflict(airway):
+    (c,) = encounters(airway, (LINE, 0, 480), (["N", "P2", "S"], 245, 480))
+    assert c.conflict_id == "AC1-AC2@460"  # closest approach, a real detector result
+    assert c.aircraft_conflict.horizontal_distance_nm == pytest.approx(1.886)
+    assert c.time_to_conflict_s == 450  # first detection
+
+
+def test_faster_aircraft_catching_up_is_one_conflict(airway):
+    (c,) = encounters(airway, (LINE, 0, 420), (LINE, 60, 480))
+    assert c.aircraft_conflict.horizontal_distance_nm == pytest.approx(0.0)
+    assert c.time_to_conflict_s < c.aircraft_conflict.time_s
+
+
+def test_meeting_twice_is_two_conflicts(airway):
+    """Separation is recovered in between, so each encounter needs its own solution."""
+    first, second = encounters(airway, (["P0", "P1", "P0"], 0, 480), (["P1", "P0", "P1"], 0, 480))
+    assert [first.time_to_conflict_s, second.time_to_conflict_s] == [112.5, 337.5]
+
+
+def test_grouping_agrees_with_a_dense_sampling(airway):
+    """Random flights: as many conflicts as separate intervals below the minimum."""
+    rng = random.Random(40)
+    nodes = list(airway)
+    seen = set()
+    for _ in range(150):
+        flights, trajectories = [], []
+        for name in ("AC1", "AC2"):
+            route = [rng.choice(nodes)]
+            while len(route) < 5:
+                route.append(rng.choice(list(airway[route[-1]])))
+            departure, speed = rng.randrange(0, 300, 10), rng.choice([420, 450, 480])
+            flights.append((route, departure, speed))
+            plan = FlightPlan(
+                aircraft_id=name, route=route, departure_time_s=departure, cruise_altitude_ft=30000
+            )
+            trajectories.append(build_trajectory(plan, Aircraft(id=name, speed_kt=speed), airway))
+        start = max(t[0].time_s for t in trajectories)
+        end = min(t[-1].time_s for t in trajectories)
+        intervals, below, marginal = 0, False, False
+        for step in range(int((end - start) * 4) + 1):
+            distance, _ = _separation_at(*trajectories, start + step / 4)
+            marginal |= abs(distance - 5.0) < 1e-6
+            intervals += distance <= 5.0 and not below
+            below = distance <= 5.0
+        if marginal:
+            continue
+        found = encounters(airway, *flights)
+        assert len(found) == intervals, flights
+        assert len({c.conflict_id for c in found}) == len(found)
+        seen.add(intervals)
+    assert {0, 1, 2} <= seen
 
 
 def test_nearby_zones_reach_02(graph):

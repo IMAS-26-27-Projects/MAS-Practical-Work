@@ -41,13 +41,14 @@ from atc_flow.models import (
     Severity,
     SurveillanceOutput,
     TacticalOutput,
-    conflict_id_for,
     read_output,
 )
 from atc_flow.tools.conflict_detection import (
     Conflict,
     FlightPlan,
+    build_trajectory,
     detect_conflicts,
+    group_encounters,
     load_airspace_graph,
     node_position,
 )
@@ -149,32 +150,43 @@ def detect_with_context(
 ) -> SurveillanceOutput:
     """Run the detector and add to each conflict the context of 01 and 01b, not yet classified.
 
-    ``plans`` replaces the plans of 01, to judge the result of a set of manoeuvres. Two routes
-    that meet exactly at a waypoint give the same encounter once per pair of segments: they share
-    the id, so only the first one (the segments flown into the waypoint) is kept.
+    ``plans`` replaces the plans of 01, to judge the result of a set of manoeuvres.
+
+    Each loss of separation is one conflict, even if it lasts several route segments (see
+    :func:`group_encounters`): it keeps the detector result at the closest approach, and
+    ``time_to_conflict_s`` is the first time it was detected, which is what makes it urgent.
     """
     plans = data.flight_plans if plans is None else plans
+    aircraft = {a.id: a for a in data.aircraft}
     altitude = {p.aircraft_id: p.cruise_altitude_ft for p in plans}
     detection = detect_conflicts(data.aircraft, list(plans), graph)
-    unique: dict[str, Conflict] = {}
-    for conflict in detection.conflicts:
-        unique.setdefault(conflict_id_for(conflict), conflict)
+    in_conflict = {a for c in detection.conflicts for a in (c.aircraft_1, c.aircraft_2)}
+    trajectories = {
+        p.aircraft_id: build_trajectory(p, aircraft[p.aircraft_id], graph)
+        for p in plans
+        if p.aircraft_id in in_conflict
+    }
+    conflicts = []
+    for encounter in group_encounters(detection, trajectories):
+        closest = min(encounter, key=lambda c: (c.horizontal_distance_nm, c.time_s))
+        near = {
+            zone_id
+            for c in encounter
+            for zone_id in nearby_zones(
+                constraints.zones,
+                [c.segment_1, c.segment_2],
+                c.time_s,
+                [altitude[c.aircraft_1], altitude[c.aircraft_2]],
+                graph,
+            )
+        }
+        conflict = ClassifiedConflict.from_detection(
+            closest, data.priorities, [z.zone_id for z in constraints.zones if z.zone_id in near]
+        )
+        conflicts.append(conflict.model_copy(update={"time_to_conflict_s": encounter[0].time_s}))
     # TODO(#38): add the zone conflicts of the detector here.
     return SurveillanceOutput(
-        conflicts=[
-            ClassifiedConflict.from_detection(
-                c,
-                data.priorities,
-                nearby_zones(
-                    constraints.zones,
-                    [c.segment_1, c.segment_2],
-                    c.time_s,
-                    [altitude[c.aircraft_1], altitude[c.aircraft_2]],
-                    graph,
-                ),
-            )
-            for c in unique.values()
-        ],
+        conflicts=conflicts,
         checked_aircraft=[p.aircraft_id for p in plans],
         lateral_threshold_nm=detection.lateral_threshold_nm,
         vertical_threshold_ft=detection.vertical_threshold_ft,
