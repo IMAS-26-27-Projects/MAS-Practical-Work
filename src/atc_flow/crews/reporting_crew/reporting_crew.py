@@ -10,6 +10,8 @@ from crewai import Agent, Crew, Process, Task
 from crewai.agents.agent_builder.base_agent import BaseAgent
 from crewai.project import CrewBase, agent, crew, task
 
+from atc_flow.llm import get_llm
+
 
 @CrewBase
 class ReportingCrew:
@@ -25,12 +27,14 @@ class ReportingCrew:
     def radio_communications_officer(self) -> Agent:
         return Agent(
             config=self.agents_config["radio_communications_officer"],  # type: ignore[index]
+            llm=get_llm(),
         )
 
     @agent
     def report_officer(self) -> Agent:
         return Agent(
             config=self.agents_config["report_officer"],  # type: ignore[index]
+            llm=get_llm(),
         )
 
     @task

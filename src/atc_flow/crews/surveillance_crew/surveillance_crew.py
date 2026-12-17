@@ -13,6 +13,7 @@ from crewai import Agent, Crew, Process, Task
 from crewai.agents.agent_builder.base_agent import BaseAgent
 from crewai.project import CrewBase, agent, crew, task
 
+from atc_flow.llm import get_llm
 from atc_flow.models import ConflictClassifications
 from atc_flow.tools.conflict_tool import ConflictDetectionTool
 
@@ -33,12 +34,14 @@ class SurveillanceCrew:
         return Agent(
             config=self.agents_config["radar_controller"],  # type: ignore[index]
             tools=[ConflictDetectionTool()],
+            llm=get_llm(),
         )
 
     @agent
     def conflict_analyst(self) -> Agent:
         return Agent(
             config=self.agents_config["conflict_analyst"],  # type: ignore[index]
+            llm=get_llm(),
         )
 
     @task

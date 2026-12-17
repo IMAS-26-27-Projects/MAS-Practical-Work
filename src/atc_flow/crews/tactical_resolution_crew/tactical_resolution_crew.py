@@ -15,6 +15,7 @@ from crewai import Agent, Crew, Process, Task
 from crewai.agents.agent_builder.base_agent import BaseAgent
 from crewai.project import CrewBase, agent, crew, task
 
+from atc_flow.llm import get_llm
 from atc_flow.models import ManoeuvreChoices, OptionsBrief
 
 
@@ -32,12 +33,14 @@ class TacticalResolutionCrew:
     def resolution_options_analyst(self) -> Agent:
         return Agent(
             config=self.agents_config["resolution_options_analyst"],  # type: ignore[index]
+            llm=get_llm(),
         )
 
     @agent
     def executive_controller(self) -> Agent:
         return Agent(
             config=self.agents_config["executive_controller"],  # type: ignore[index]
+            llm=get_llm(),
         )
 
     @task
