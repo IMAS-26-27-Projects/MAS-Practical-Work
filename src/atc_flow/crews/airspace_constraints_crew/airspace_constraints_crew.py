@@ -12,6 +12,8 @@ from crewai import Agent, Crew, Process, Task
 from crewai.agents.agent_builder.base_agent import BaseAgent
 from crewai.project import CrewBase, agent, crew, task
 
+from atc_flow.llm import get_llm
+
 
 @CrewBase
 class AirspaceConstraintsCrew:
@@ -28,18 +30,21 @@ class AirspaceConstraintsCrew:
     def weather_data_collector(self) -> Agent:
         return Agent(
             config=self.agents_config["weather_data_collector"],  # type: ignore[index]
+            llm=get_llm(),
         )
 
     @agent
     def weather_hazard_analyst(self) -> Agent:
         return Agent(
             config=self.agents_config["weather_hazard_analyst"],  # type: ignore[index]
+            llm=get_llm(),
         )
 
     @agent
     def airspace_manager(self) -> Agent:
         return Agent(
             config=self.agents_config["airspace_manager"],  # type: ignore[index]
+            llm=get_llm(),
         )
 
     @task

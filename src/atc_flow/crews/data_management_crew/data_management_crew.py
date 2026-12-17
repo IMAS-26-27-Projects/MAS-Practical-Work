@@ -10,6 +10,8 @@ from crewai import Agent, Crew, Process, Task
 from crewai.agents.agent_builder.base_agent import BaseAgent
 from crewai.project import CrewBase, agent, crew, task
 
+from atc_flow.llm import get_llm
+
 
 @CrewBase
 class DataManagementCrew:
@@ -26,18 +28,21 @@ class DataManagementCrew:
     def flight_data_assistant(self) -> Agent:
         return Agent(
             config=self.agents_config["flight_data_assistant"],  # type: ignore[index]
+            llm=get_llm(),
         )
 
     @agent
     def trajectory_planner(self) -> Agent:
         return Agent(
             config=self.agents_config["trajectory_planner"],  # type: ignore[index]
+            llm=get_llm(),
         )
 
     @agent
     def flight_priority_officer(self) -> Agent:
         return Agent(
             config=self.agents_config["flight_priority_officer"],  # type: ignore[index]
+            llm=get_llm(),
         )
 
     @task

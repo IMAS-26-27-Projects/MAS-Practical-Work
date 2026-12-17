@@ -149,20 +149,45 @@ uv run pre-commit install    # git hooks: ruff on every commit (once per clone)
 
 **Configuration** (`.env`, never committed):
 
+Every crew obtains its LLM through `get_llm()` (`src/atc_flow/llm.py`), so you can switch between local Ollama and the department LLM only by editing `.env`.
+
 | Variable | Purpose | Default |
 |---|---|---|
 | `MODEL` | Model in CrewAI `provider/model` format | `ollama/qwen3.5:4b` |
-| `API_BASE` | Endpoint of the model | `http://localhost:11434` |
-| `OPENAI_API_KEY` | Only for hosted or OpenAI-compatible models | empty |
+| `API_BASE` | Endpoint URL for Ollama (or fallback base URL) | `http://localhost:11434` |
+| `OPENAI_BASE_URL` | Endpoint URL for the department LLM (`https://ia.deim.urv.cat:4000/v1`) | empty |
+| `OPENAI_API_KEY` | API key for the department LLM (`ia.deim.urv.cat`) | empty |
+| `LLM_TEMPERATURE` | Sampling temperature passed to `crewai.LLM` | `0.2` |
 | `ATC_SCENARIO` | Scenario folder used by `crewai run` | `data/scenarios/sample_conflict` |
 | `ATC_OUTPUT` | Folder for the intermediate files and the report | `output` |
-| `VPN_USER` | URV user for `scripts/vpn.sh` | empty |
+| `VPN_USER` | URV username for `scripts/vpn.sh` (never commit) | empty |
+
+**Switching between LLM backends**
+
+1. **Local Ollama (default, same as the course labs):**
+   Make sure Ollama is running (`ollama serve`) and the model is pulled (`ollama pull qwen3.5:4b`), then keep Option 1 active in `.env`:
+   ```dotenv
+   MODEL=ollama/qwen3.5:4b
+   API_BASE=http://localhost:11434
+   ```
+2. **Department LLM (`ia.deim.urv.cat`, through the URV VPN):**
+   - Connect directly to the URV network or to the URV VPN at `https://accesremot.urv.cat/ESTUDIANTS` using FortiClient ([URV VPN manual](https://www.urv.cat/html/sritic/seguretat/Manual_Instalacio_i_config_VPN_client_Linux.pdf)) or `openfortivpn` via `scripts/vpn.sh` (set `VPN_USER=<your-urv-username>` in `.env`).
+   - Comment out Option 1 in `.env`, uncomment Option 2, and paste your API key from the Campus Virtual (*LLM API* task). Keep quotes around `MODEL` because of the spaces:
+   ```dotenv
+   MODEL="openai/Fast (Qwen3.6-35B-A3B)"
+   OPENAI_BASE_URL=https://ia.deim.urv.cat:4000/v1
+   OPENAI_API_KEY=<your-api-key>
+   VPN_USER=<your-urv-username>
+   ```
+   *(If embeddings are needed later, the same endpoint serves `Embeddings (nomic-embed-text-v2-moe)` with provider `openai`.)*
 
 **Check the installation**
 
 ```bash
-uv run pytest -q             # no LLM needed
-uv run kickoff               # runs the flow on the default scenario
+uv run pytest -q                    # unit & flow tests (no LLM needed)
+uv run kickoff                      # runs the flow on the default scenario
+uv run python scripts/check_llm.py  # verifies connectivity with the LLM in .env
+uv run pytest -m llm                # runs the live LLM connectivity test
 ```
 
 ## Usage
@@ -255,6 +280,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 ├── .env.example                    model, scenario and output configuration
 ├── src/atc_flow/
 │   ├── main.py                     the flow, its state and the routers
+│   ├── llm.py                      shared get_llm() loader from .env
 │   ├── models.py                   Pydantic models of the intermediate files (the contract)
 │   ├── crews/                      one folder per crew: config/agents.yaml, config/tasks.yaml, <crew>.py
 │   └── tools/
@@ -264,6 +290,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 ├── tests/                          pytest suite (no LLM unless marked)
 ├── scripts/
 │   ├── bootstrap_github.sh         labels, milestones, branch protection
+│   ├── check_llm.py                LLM connectivity check against .env
 │   ├── setup_board.sh              issues and project board
 │   └── vpn.sh                      URV VPN, to reach the department LLM
 ├── docs/
