@@ -102,27 +102,39 @@ def load_flight_plans(path: str | Path) -> list[FlightPlan]:
 # --------------------------------------------------------------------------- geometry
 
 
-def build_trajectory(
-    plan: FlightPlan, aircraft: Aircraft, graph: nx.Graph
-) -> list[TrajectoryPoint]:
-    """Time-stamped trajectory: constant speed and altitude, straight segments,
-    equirectangular projection centred on the mean of all graph nodes."""
+Point = tuple[float, float]
+
+
+def project(graph: nx.Graph, latitude: float, longitude: float) -> Point:
+    """Local plane in nautical miles: equirectangular projection centred on the mean of all
+    graph nodes. Everything that is compared with a trajectory must use it."""
     latitudes = [float(n["latitude"]) for n in graph.nodes.values()]
     longitudes = [float(n["longitude"]) for n in graph.nodes.values()]
     lat0 = sum(latitudes) / len(latitudes)
     lon0 = sum(longitudes) / len(longitudes)
+    return (longitude - lon0) * 60.0 * math.cos(math.radians(lat0)), (latitude - lat0) * 60.0
 
+
+def node_position(graph: nx.Graph, node_id: str) -> Point:
+    node = graph.nodes[node_id]
+    return project(graph, float(node["latitude"]), float(node["longitude"]))
+
+
+def build_trajectory(
+    plan: FlightPlan, aircraft: Aircraft, graph: nx.Graph
+) -> list[TrajectoryPoint]:
+    """Time-stamped trajectory: constant speed and altitude, straight segments,
+    positions in the local plane of :func:`project`."""
     trajectory: list[TrajectoryPoint] = []
     current_time = plan.departure_time_s
     for i, node_id in enumerate(plan.route):
-        node = graph.nodes[node_id]
-        lat, lon = float(node["latitude"]), float(node["longitude"])
+        x_nm, y_nm = node_position(graph, node_id)
         trajectory.append(
             TrajectoryPoint(
                 node_id=node_id,
                 time_s=current_time,
-                x_nm=(lon - lon0) * 60.0 * math.cos(math.radians(lat0)),
-                y_nm=(lat - lat0) * 60.0,
+                x_nm=x_nm,
+                y_nm=y_nm,
                 altitude_ft=plan.cruise_altitude_ft,
             )
         )
@@ -249,6 +261,58 @@ def detect_conflicts(
                         )
                     )
     return result
+
+
+def _separation_at(
+    traj1: list[TrajectoryPoint], traj2: list[TrajectoryPoint], time_s: float
+) -> tuple[float, float]:
+    """Horizontal (NM) and vertical (ft) separation when both aircraft are flying."""
+    positions = []
+    for trajectory in (traj1, traj2):
+        legs = zip(trajectory[:-1], trajectory[1:], strict=True)
+        p0, p1 = next(leg for leg in legs if time_s <= leg[1].time_s)
+        positions.append(position_at(p0, p1, time_s))
+    (x1, y1, alt1), (x2, y2, alt2) = positions
+    return math.hypot(x1 - x2, y1 - y2), abs(alt1 - alt2)
+
+
+def group_encounters(
+    detection: DetectionResult, trajectories: dict[str, list[TrajectoryPoint]]
+) -> list[list[Conflict]]:
+    """Group the conflicts of :func:`detect_conflicts` that are one single loss of separation.
+
+    The detector returns one conflict per pair of route segments, so two aircraft that stay too
+    close along several segments give several conflicts. Two consecutive conflicts of a pair are
+    the same encounter if the separation is not recovered between them. Within a pair of segments
+    the distance is a convex function of time, so checking the waypoints in between is enough.
+    """
+    by_pair: dict[tuple[str, str], list[Conflict]] = {}
+    for conflict in detection.conflicts:
+        by_pair.setdefault((conflict.aircraft_1, conflict.aircraft_2), []).append(conflict)
+
+    encounters: list[list[Conflict]] = []
+    for (ac1, ac2), conflicts in by_pair.items():
+        traj1, traj2 = trajectories[ac1], trajectories[ac2]
+        waypoint_times = [p.time_s for p in [*traj1, *traj2]]
+        conflicts = sorted(conflicts, key=lambda c: c.time_s)
+        group = [conflicts[0]]
+        for previous, current in zip(conflicts[:-1], conflicts[1:], strict=True):
+            separations = [
+                _separation_at(traj1, traj2, t)
+                for t in waypoint_times
+                if previous.time_s < t < current.time_s
+            ]
+            if all(
+                horizontal <= detection.lateral_threshold_nm
+                and vertical <= detection.vertical_threshold_ft
+                for horizontal, vertical in separations
+            ):
+                group.append(current)
+            else:
+                encounters.append(group)
+                group = [current]
+        encounters.append(group)
+    return encounters
 
 
 def detect_conflicts_in_scenario(scenario_dir: str | Path, **thresholds: float) -> DetectionResult:
