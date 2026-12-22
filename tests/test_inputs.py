@@ -153,6 +153,47 @@ def test_load_restricted_zones_valid_circle_and_polygon(tmp_path: Path) -> None:
                 "time_windows": [{"start_s": 0, "end_s": 600}],
             }
         ],
+        [
+            {
+                "zone_id": "R4",
+                "type": "restricted",
+                "geometry": {
+                    "kind": "circle",
+                    "center": {"latitude": 41.0, "longitude": 2.0},
+                    "radius_nm": 5.0,
+                },
+                "lower_fl": 280,
+                "upper_fl": 320,
+                "time_windows": [{"start_s": 0, "end_s": 600}],
+                "severty": "low",  # typo in optional field
+            }
+        ],
+        [
+            {
+                "zone_id": "R1",
+                "type": "restricted",
+                "geometry": {
+                    "kind": "circle",
+                    "center": {"latitude": 41.0, "longitude": 2.0},
+                    "radius_nm": 5.0,
+                },
+                "lower_fl": 280,
+                "upper_fl": 320,
+                "time_windows": [{"start_s": 0, "end_s": 600}],
+            },
+            {
+                "zone_id": "R1",  # duplicate zone_id
+                "type": "danger",
+                "geometry": {
+                    "kind": "circle",
+                    "center": {"latitude": 41.2, "longitude": 2.2},
+                    "radius_nm": 5.0,
+                },
+                "lower_fl": 280,
+                "upper_fl": 320,
+                "time_windows": [{"start_s": 0, "end_s": 600}],
+            },
+        ],
     ],
 )
 def test_load_restricted_zones_invalid(tmp_path: Path, bad_payload: Any) -> None:
@@ -220,6 +261,29 @@ def test_load_airport_constraints_valid(tmp_path: Path) -> None:
                 "affected_movements": "overflights",  # invalid
                 "time_windows": [{"start_s": 0, "end_s": 1800}],
             }
+        ],
+        [
+            {
+                "airport_node": "A",
+                "type": "closure",
+                "affected_movements": "both",
+                "time_windows": [{"start_s": 0, "end_s": 1800}],
+                "severty": "low",  # typo in optional field
+            }
+        ],
+        [
+            {
+                "airport_node": "A",
+                "type": "closure",
+                "affected_movements": "departures",
+                "time_windows": [{"start_s": 0, "end_s": 600}],
+            },
+            {
+                "airport_node": "A",  # both default to APT-A
+                "type": "works",
+                "affected_movements": "arrivals",
+                "time_windows": [{"start_s": 600, "end_s": 1200}],
+            },
         ],
     ],
 )
@@ -380,3 +444,10 @@ def test_fetch_weather_snapshot_is_deterministic_offline(tmp_path: Path) -> None
     assert reloaded == snap1
     assert reloaded is not None
     assert reloaded.hours_s == [0.0, 3600.0]
+
+
+def test_fetch_weather_rejects_a_start_that_is_not_a_whole_hour() -> None:
+    fw = _load_fetch_weather_module()
+    start = datetime(2026, 12, 17, 12, 30, tzinfo=timezone.utc)
+    with pytest.raises(ValueError, match="whole hour"):
+        fw.fetch_weather_snapshot(SCENARIOS_DIR / "sample_conflict", start, fetcher=lambda url: {})

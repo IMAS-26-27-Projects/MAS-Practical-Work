@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from atc_flow.models import CircleArea, LatLon, PolygonArea, Severity, TimeWindow
 
@@ -126,6 +126,8 @@ class WeatherSnapshot(BaseModel):
 class RestrictedZoneInput(BaseModel):
     """One entry of ``restricted_zones.json``."""
 
+    model_config = ConfigDict(extra="forbid")
+
     zone_id: str = Field(min_length=1, description="Unique identifier, e.g. R12, D05")
     type: RestrictedZoneType = Field(description="restricted, military or danger")
     geometry: RestrictedZoneGeometry = Field(description="Circle or polygon area")
@@ -149,6 +151,8 @@ class RestrictedZoneInput(BaseModel):
 
 class AirportConstraintInput(BaseModel):
     """One entry of ``airport_constraints.json``."""
+
+    model_config = ConfigDict(extra="forbid")
 
     airport_node: str = Field(min_length=1, description="Airport waypoint id in airspace.graphml")
     type: AirportConstraintType = Field(
@@ -240,7 +244,11 @@ def load_restricted_zones(scenario_dir: str | Path) -> list[RestrictedZoneInput]
     raw = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(raw, list):
         raise ValueError(f"{path} must contain a JSON list of restricted zones")
-    return [RestrictedZoneInput.model_validate(item) for item in raw]
+    zones = [RestrictedZoneInput.model_validate(item) for item in raw]
+    ids = [zone.zone_id for zone in zones]
+    if len(ids) != len(set(ids)):
+        raise ValueError(f"{path} has repeated zone_id values: {ids}")
+    return zones
 
 
 def load_airport_constraints(scenario_dir: str | Path) -> list[AirportConstraintInput]:
@@ -251,7 +259,11 @@ def load_airport_constraints(scenario_dir: str | Path) -> list[AirportConstraint
     raw = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(raw, list):
         raise ValueError(f"{path} must contain a JSON list of airport constraints")
-    return [AirportConstraintInput.model_validate(item) for item in raw]
+    constraints = [AirportConstraintInput.model_validate(item) for item in raw]
+    ids = [c.zone_id or f"APT-{c.airport_node}" for c in constraints]
+    if len(ids) != len(set(ids)):
+        raise ValueError(f"{path} has repeated zone ids, set zone_id: {ids}")
+    return constraints
 
 
 def load_optional_inputs(scenario_dir: str | Path) -> ScenarioOptionalInputs:

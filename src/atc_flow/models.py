@@ -319,7 +319,9 @@ class ClassifiedConflict(BaseModel):
     severity: Severity | None = Field(
         None, description="Set by the Conflict Analyst; None until classified"
     )
-    time_to_conflict_s: float = Field(ge=0, description="Seconds from scenario start")
+    time_to_conflict_s: float = Field(
+        ge=0, description="Seconds from scenario start to the first detection of the conflict"
+    )
     priority_aircraft: list[str] = Field(
         default_factory=list, description="Aircraft involved with a priority or emergency level"
     )
@@ -331,7 +333,6 @@ class ClassifiedConflict(BaseModel):
         default_factory=dict,
         description="FPO handling rules of the aircraft involved, by aircraft id",
     )
-    # TODO(#40): filled from the zones of 01b; empty until then (there is no 01b step yet).
     nearby_zones: list[str] = Field(
         default_factory=list,
         description="Ids of the constraint zones of 01b to keep in mind when solving it",

@@ -328,7 +328,9 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 │   └── tools/
 │       ├── conflict_detection.py   deterministic detector (no LLM), Pydantic models
 │       ├── conflict_tool.py        CrewAI BaseTool wrapper of the detector
-│       └── inputs.py               schemas and loaders for optional scenario inputs
+│       ├── inputs.py               schemas and loaders for optional scenario inputs
+│       ├── severity.py             SeverityTool: type, severity and order of the conflicts
+│       └── zones.py                distance to the constraint zones, nearby zones
 ├── data/scenarios/                 one folder per scenario
 ├── tests/                          pytest suite (no LLM unless marked)
 ├── scripts/

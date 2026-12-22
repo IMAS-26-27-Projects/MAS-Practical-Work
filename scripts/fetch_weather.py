@@ -20,6 +20,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -260,8 +261,12 @@ def _at(values: list[Any] | None, idx: int) -> float | None:
 
 
 def _http_get_json(url: str, timeout: float = 30.0) -> dict[str, Any]:
-    with urlopen(url, timeout=timeout) as response:  # noqa: S310
-        return json.loads(response.read().decode("utf-8"))
+    try:
+        with urlopen(url, timeout=timeout) as response:  # noqa: S310
+            return json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"{exc}: {detail}") from exc
 
 
 def fetch_weather_snapshot(
@@ -278,6 +283,8 @@ def fetch_weather_snapshot(
 ) -> WeatherSnapshot:
     """Download and assemble a deterministic :class:`WeatherSnapshot` for ``scenario_dir``."""
     start_utc = start_utc.astimezone(timezone.utc)
+    if start_utc != start_utc.replace(minute=0, second=0, microsecond=0):
+        raise ValueError("--start must be a whole hour: Open-Meteo data is hourly")
     graph, pressure_levels, duration_hours = compute_scenario_coverage(
         scenario_dir,
         altitude_margin_ft=altitude_margin_ft,
