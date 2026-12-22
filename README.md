@@ -326,6 +326,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 │   ├── models.py                   Pydantic models of the intermediate files (the contract)
 │   ├── crews/                      one folder per crew: config/agents.yaml, config/tasks.yaml, <crew>.py
 │   └── tools/
+│       ├── airspace_constraints.py WeatherSnapshotTool, WeatherHazardTool, AirspaceRestrictionTool
 │       ├── conflict_detection.py   deterministic detector (no LLM), Pydantic models
 │       ├── conflict_tool.py        CrewAI BaseTool wrapper of the detector
 │       ├── inputs.py               schemas and loaders for optional scenario inputs
