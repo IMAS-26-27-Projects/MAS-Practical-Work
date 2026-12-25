@@ -16,3 +16,4 @@ cd docs/task3/sections && tectonic main.tex
 |---|---|---|
 | Resolution Options Analyst (ROA) added to Tactical Resolution (lecturer feedback, option 2) | 3.1 (proposals table, new paragraph), 3.2 (crews table, single decision maker), 3.3 (roles table, tools), 3.4 (figure, Router 2, worked example), 4 (properties, architecture, types, agentification), 5 | #32 |
 | `02` and `04` are the only, self-contained inputs of Tactical Resolution; agents write only their decisions and code merges them with the facts | 3.1, 3.2, 3.3, 3.4 | #32 |
+| Airspace Constraints crew implemented with `async_execution=True` on Airspace Manager (parallel to WDC → WHA), `output_pydantic` guardrails checking tool outputs so no numbers are invented, `WeatherHazardReview` (ids + descriptions only, merged by code into `01b`), and `ATC_USE_LLM=false` deterministic fallback for CI | 3.2, 3.3 | #44 |

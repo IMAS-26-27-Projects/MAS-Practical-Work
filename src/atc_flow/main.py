@@ -26,7 +26,6 @@ Run:
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 from collections.abc import Mapping
@@ -35,6 +34,7 @@ from pathlib import Path
 from crewai.flow import Flow, listen, or_, router, start
 from pydantic import BaseModel, Field
 
+from atc_flow.crews.airspace_constraints_crew import run_airspace_constraints_crew
 from atc_flow.models import (
     AIRSPACE_CONSTRAINTS_FILE,
     DATA_MANAGEMENT_FILE,
@@ -42,8 +42,6 @@ from atc_flow.models import (
     SAFETY_VALIDATION_FILE,
     SURVEILLANCE_FILE,
     TACTICAL_RESOLUTION_FILE,
-    AircraftPriority,
-    AircraftRecord,
     AirspaceConstraintsOutput,
     ClassifiedConflict,
     DataManagementOutput,
@@ -53,21 +51,24 @@ from atc_flow.models import (
     SupervisorReviews,
     SurveillanceOutput,
     TacticalOutput,
-    Trajectory,
     ValidationDecision,
     read_output,
     write_output,
 )
+from atc_flow.tools.airspace_constraints import build_airspace_constraints
 from atc_flow.tools.conflict_detection import (
-    PlanValidationError,
-    build_trajectory,
     load_airspace_graph,
-    load_flight_plans,
-    validate_plan,
 )
+from atc_flow.tools.data_management import prepare_scenario
 from atc_flow.tools.severity import classify_conflicts, detect_with_context
 
 DEFAULT_SCENARIO = "data/scenarios/sample_conflict"
+
+
+def _use_llm() -> bool:
+    """Return True when ``ATC_USE_LLM`` enables real CrewAI LLM execution (False in CI)."""
+    return os.getenv("ATC_USE_LLM", "false").strip().lower() in {"1", "true", "yes", "on"}
+
 
 # Copy of the `crewai flow plot` diagram kept in the repository (Task 2 delivery, #15).
 PLOT_DIR = Path(__file__).resolve().parents[2] / "docs" / "task2" / "flow_plot"
@@ -182,54 +183,25 @@ class ATCFlow(Flow[ATCState]):
 
     @start()
     def data_management(self):
-        """TODO(crew): Data Management Crew - validate and normalise the input files."""
-        scenario = Path(self.state.scenario_dir)
-        missing = [
-            f
-            for f in ("airspace.graphml", "aircraft.json", "flight_plans.json")
-            if not (scenario / f).exists()
-        ]
-        if missing:
-            raise FileNotFoundError(f"Scenario {scenario} is missing: {', '.join(missing)}")
-
-        graph = load_airspace_graph(scenario / "airspace.graphml")
-        aircraft = [
-            AircraftRecord(**item)
-            for item in json.loads((scenario / "aircraft.json").read_text(encoding="utf-8"))
-        ]
-        by_id = {a.id: a for a in aircraft}
-        data = DataManagementOutput(
-            scenario_dir=str(scenario),
-            aircraft=aircraft,
-            flight_plans=[],
-            priorities=[AircraftPriority(aircraft_id=a.id) for a in aircraft],
-        )
-        for plan in load_flight_plans(scenario / "flight_plans.json"):
-            errors = validate_plan(plan, set(by_id), graph)
-            if errors:
-                data.rejected_plans.append(
-                    PlanValidationError(aircraft_id=plan.aircraft_id, errors=errors)
-                )
-                continue
-            data.flight_plans.append(plan)
-            data.trajectories.append(
-                Trajectory(
-                    aircraft_id=plan.aircraft_id,
-                    points=build_trajectory(plan, by_id[plan.aircraft_id], graph),
-                )
-            )
-        self.state.data = data
+        """TODO(crew): Data Management Crew - agents call ScenarioLoaderTool, TrajectoryTool and
+        PriorityRulesTool; until then code calls the same functions."""
+        self.state.data = prepare_scenario(self.state.scenario_dir)
         write_output(self._path(DATA_MANAGEMENT_FILE), self.state.data)
 
     @listen(data_management)
     def airspace_constraints(self):
-        """TODO(crew): Airspace Constraints Crew - wind and constraint zones.
+        """Airspace Constraints Crew - wind and constraint zones.
 
-        The optional inputs (weather, restricted zones, airport constraints) are not read yet,
-        so the file has no wind and no zones, as for the course scenarios.
+        Runs ``AirspaceConstraintsCrew`` when ``ATC_USE_LLM=true``; otherwise runs the
+        deterministic tools directly (``build_airspace_constraints``) so CI needs no LLM.
         """
-        self.state.constraints = AirspaceConstraintsOutput()
-        write_output(self._path(AIRSPACE_CONSTRAINTS_FILE), self.state.constraints)
+        if _use_llm():
+            self.state.constraints = run_airspace_constraints_crew(
+                self.state.scenario_dir, self.state.output_dir
+            )
+        else:
+            self.state.constraints = build_airspace_constraints(self.state.scenario_dir)
+            write_output(self._path(AIRSPACE_CONSTRAINTS_FILE), self.state.constraints)
 
     @listen(airspace_constraints)
     def surveillance(self):

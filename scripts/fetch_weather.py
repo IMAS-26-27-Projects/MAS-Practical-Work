@@ -26,7 +26,7 @@ from urllib.request import urlopen
 
 import networkx as nx
 
-from atc_flow.models import LatLon, write_output
+from atc_flow.models import MAX_DELAY_S, MAX_LEVEL_CHANGE_FT, LatLon, write_output
 from atc_flow.tools.airspace_constraints import (
     PRESSURE_LEVEL_TO_FL,
     pressure_levels_for_altitude_band,
@@ -49,8 +49,8 @@ from atc_flow.tools.inputs import (
 DEFAULT_OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 DEFAULT_MARGIN_NM = 20.0
 DEFAULT_GRID_STEP_NM = 20.0
-DEFAULT_ALTITUDE_MARGIN_FT = 4000.0
-DEFAULT_MAX_DELAY_S = 1800.0
+DEFAULT_ALTITUDE_MARGIN_FT = MAX_LEVEL_CHANGE_FT
+DEFAULT_MAX_DELAY_S = float(MAX_DELAY_S)
 
 # Backwards-compatible alias built from the single FL <-> pressure mapping in airspace_constraints.
 PRESSURE_LEVEL_ALTITUDE_FT: list[tuple[int, float]] = [

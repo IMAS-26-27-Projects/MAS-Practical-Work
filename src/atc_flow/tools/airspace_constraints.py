@@ -33,6 +33,8 @@ from crewai.tools import BaseTool
 from pydantic import BaseModel, Field
 
 from atc_flow.models import (
+    MAX_DELAY_S,
+    MAX_LEVEL_CHANGE_FT,
     AirspaceConstraintsOutput,
     CircleArea,
     ConstraintZone,
@@ -58,8 +60,8 @@ from atc_flow.tools.inputs import (
 )
 
 DEFAULT_MARGIN_NM = 20.0
-DEFAULT_ALTITUDE_MARGIN_FT = 4000.0
-DEFAULT_MAX_DELAY_S = 1800.0
+DEFAULT_ALTITUDE_MARGIN_FT = MAX_LEVEL_CHANGE_FT
+DEFAULT_MAX_DELAY_S = float(MAX_DELAY_S)
 DEFAULT_HOUR_DURATION_S = 3600.0
 DEFAULT_HAZARD_CELL_RADIUS_NM = 10.0
 DEFAULT_LEVEL_HALF_BAND_FL = 20  # +-2000 ft around an affected pressure level

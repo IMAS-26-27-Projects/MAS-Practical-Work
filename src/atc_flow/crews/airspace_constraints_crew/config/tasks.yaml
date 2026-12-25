@@ -1,24 +1,33 @@
-# Skeleton (issue #13). Full definitions: see the crew issue (#43-#48).
+load_airspace_restrictions:
+  description: >
+    Call the `airspace_restrictions` tool with `scenario_dir="{scenario_dir}"`.
+    Return the exact JSON structure produced by the tool without inventing, removing
+    or altering any zone_id, geometry, flight level, time window or capacity value.
+    If no optional restriction files exist, return an empty zones list.
+  expected_output: >
+    An AirspaceRestrictionsResult object containing the exact list of ConstraintZone
+    entries returned by `airspace_restrictions`.
+  agent: airspace_manager
 
 collect_weather:
   description: >
-    Load weather.json from {scenario_dir} and check its coverage against the trajectories in
-    {output_dir}/01_data_management.json.
+    Call the `weather_snapshot` tool with `scenario_dir="{scenario_dir}"` to check
+    weather coverage for the scenario whose validated plans live in
+    `{output_dir}/01_data_management.json`.
+    Return the exact WeatherCoverageReport fields produced by the tool without inventing
+    or modifying any numbers or coverage gaps.
   expected_output: >
-    The weather snapshot and any coverage gaps.
+    A WeatherCoverageReport object matching the output of `weather_snapshot`.
   agent: weather_data_collector
 
 analyse_weather_hazards:
   description: >
-    Apply the hazard thresholds to the weather snapshot.
+    Call the `weather_hazards` tool with `scenario_dir="{scenario_dir}"`.
+    Using ONLY the zone_ids returned by the tool (never invent or drop a zone_id),
+    return the ordered list of detected zone_ids, an optional one-sentence operational
+    description per zone_id for the ATC report, and a short overall weather summary.
+    If the tool returns no zones, return an empty zone_ids list and empty descriptions.
   expected_output: >
-    Wind per flight level and the list of weather hazard zones.
+    A WeatherHazardReview object listing the exact zone_ids from `weather_hazards`,
+    one short description per zone_id, and a brief summary.
   agent: weather_hazard_analyst
-
-load_airspace_restrictions:
-  description: >
-    Load restricted_zones.json and airport_constraints.json from {scenario_dir}. Missing
-    files mean no restrictions.
-  expected_output: >
-    The list of airspace and airport constraint zones.
-  agent: airspace_manager
