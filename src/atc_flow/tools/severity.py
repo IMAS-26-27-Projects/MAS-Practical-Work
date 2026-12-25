@@ -150,6 +150,9 @@ def detect_with_context(
 ) -> SurveillanceOutput:
     """Run the detector and add to each conflict the context of 01 and 01b, not yet classified.
 
+    The conflicts between two aircraft come first, then the aircraft inside a constraint zone
+    of 01b (one conflict per stay in a zone). The Conflict Analyst sets the final order.
+
     ``plans`` replaces the plans of 01, to judge the result of a set of manoeuvres.
 
     Each loss of separation is one conflict, even if it lasts several route segments (see
@@ -159,7 +162,7 @@ def detect_with_context(
     plans = data.flight_plans if plans is None else plans
     aircraft = {a.id: a for a in data.aircraft}
     altitude = {p.aircraft_id: p.cruise_altitude_ft for p in plans}
-    detection = detect_conflicts(data.aircraft, list(plans), graph)
+    detection = detect_conflicts(data.aircraft, list(plans), graph, zones=constraints.zones)
     in_conflict = {a for c in detection.conflicts for a in (c.aircraft_1, c.aircraft_2)}
     trajectories = {
         p.aircraft_id: build_trajectory(p, aircraft[p.aircraft_id], graph)
@@ -184,7 +187,15 @@ def detect_with_context(
             closest, data.priorities, [z.zone_id for z in constraints.zones if z.zone_id in near]
         )
         conflicts.append(conflict.model_copy(update={"time_to_conflict_s": encounter[0].time_s}))
-    # TODO(#38): add the zone conflicts of the detector here.
+    for zone_conflict in detection.zone_conflicts:
+        near = nearby_zones(
+            [z for z in constraints.zones if z.zone_id != zone_conflict.zone_id],
+            [zone_conflict.segment],
+            zone_conflict.entry_time_s,
+            [altitude[zone_conflict.aircraft_id]],
+            graph,
+        )
+        conflicts.append(ClassifiedConflict.from_detection(zone_conflict, data.priorities, near))
     return SurveillanceOutput(
         conflicts=conflicts,
         checked_aircraft=[p.aircraft_id for p in plans],

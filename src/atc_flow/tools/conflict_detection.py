@@ -11,17 +11,26 @@ altitude, positions are projected to a local plane in nautical miles, and for ev
 route segments that overlap in time we compute the closest point of approach. A conflict is a
 pair of aircraft that are simultaneously within ``lateral_threshold_nm`` horizontally AND
 ``vertical_threshold_ft`` vertically.
+
+Given the constraint zones of ``01b``, the same detector also reports the aircraft that are
+inside an active zone (``zone_conflicts``, geometry in :mod:`atc_flow.tools.zones`). Without
+zones the result is exactly the one of the notebook.
 """
 
 from __future__ import annotations
 
 import json
 import math
+from collections.abc import Sequence
 from itertools import combinations
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import networkx as nx
 from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:  # imported at run time inside the functions: models imports this module
+    from atc_flow.models import ConstraintZone
 
 LATERAL_SEPARATION_NM = 5.0
 VERTICAL_SEPARATION_FT = 1000.0
@@ -60,6 +69,20 @@ class Conflict(BaseModel):
     segment_2: list[str]
 
 
+class ZoneConflict(BaseModel):
+    """An aircraft inside an active constraint zone (detected by :mod:`atc_flow.tools.zones`).
+
+    For an airport constraint the aircraft does not fly through an area: the movement (departure
+    or arrival) happens at one instant, so ``entry_time_s == exit_time_s``.
+    """
+
+    aircraft_id: str = Field(description="Aircraft that enters the zone")
+    zone_id: str = Field(description="Zone entered")
+    entry_time_s: float = Field(ge=0, description="Time the aircraft enters the zone")
+    exit_time_s: float = Field(ge=0, description="Time the aircraft leaves the zone")
+    segment: list[str] = Field(description="Route segment [from, to] where it enters")
+
+
 class PlanValidationError(BaseModel):
     aircraft_id: str
     errors: list[str]
@@ -67,13 +90,16 @@ class PlanValidationError(BaseModel):
 
 class DetectionResult(BaseModel):
     conflicts: list[Conflict] = Field(default_factory=list)
+    zone_conflicts: list[ZoneConflict] = Field(
+        default_factory=list, description="Aircraft inside an active constraint zone"
+    )
     validation_errors: list[PlanValidationError] = Field(default_factory=list)
     lateral_threshold_nm: float = LATERAL_SEPARATION_NM
     vertical_threshold_ft: float = VERTICAL_SEPARATION_FT
 
     @property
     def has_conflicts(self) -> bool:
-        return bool(self.conflicts)
+        return bool(self.conflicts or self.zone_conflicts)
 
 
 # --------------------------------------------------------------------------- loading
@@ -218,8 +244,10 @@ def detect_conflicts(
     graph: nx.Graph,
     lateral_threshold_nm: float = LATERAL_SEPARATION_NM,
     vertical_threshold_ft: float = VERTICAL_SEPARATION_FT,
+    zones: Sequence[ConstraintZone] = (),
 ) -> DetectionResult:
-    """Detect every loss of separation between pairs of planned trajectories."""
+    """Detect every loss of separation between pairs of planned trajectories and, if ``zones``
+    are given, every aircraft inside an active constraint zone."""
     aircraft_by_id = {a.id: a for a in aircraft_list}
     result = DetectionResult(
         lateral_threshold_nm=lateral_threshold_nm, vertical_threshold_ft=vertical_threshold_ft
@@ -260,6 +288,11 @@ def detect_conflicts(
                             segment_2=[p2_start.node_id, p2_end.node_id],
                         )
                     )
+    if zones:
+        from atc_flow.tools.zones import detect_zone_conflicts
+
+        valid = [p for p in flight_plans if p.aircraft_id in trajectories]
+        result.zone_conflicts = detect_zone_conflicts(valid, trajectories, zones, graph)
     return result
 
 
@@ -315,12 +348,26 @@ def group_encounters(
     return encounters
 
 
-def detect_conflicts_in_scenario(scenario_dir: str | Path, **thresholds: float) -> DetectionResult:
-    """Run the detector on a folder with airspace.graphml, aircraft.json, flight_plans.json."""
+def load_zones(constraints_file: str | Path) -> list[ConstraintZone]:
+    """Constraint zones of a ``01b_airspace_constraints.json`` file."""
+    from atc_flow.models import AirspaceConstraintsOutput, read_output
+
+    return read_output(Path(constraints_file), AirspaceConstraintsOutput).zones
+
+
+def detect_conflicts_in_scenario(
+    scenario_dir: str | Path, constraints_file: str | Path | None = None, **thresholds: float
+) -> DetectionResult:
+    """Run the detector on a folder with airspace.graphml, aircraft.json, flight_plans.json.
+
+    ``constraints_file`` (optional) is a ``01b_airspace_constraints.json``: its zones are
+    checked too.
+    """
     scenario_dir = Path(scenario_dir)
     return detect_conflicts(
         load_aircraft(scenario_dir / "aircraft.json"),
         load_flight_plans(scenario_dir / "flight_plans.json"),
         load_airspace_graph(scenario_dir / "airspace.graphml"),
+        zones=load_zones(constraints_file) if constraints_file else (),
         **thresholds,
     )
