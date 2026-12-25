@@ -172,7 +172,9 @@ class AircraftPriority(BaseModel):
     aircraft_id: str = Field(description="Aircraft the priority applies to")
     level: PriorityLevel = Field("normal", description="normal, priority or emergency")
     may_be_moved: bool = Field(
-        True, description="False if Tactical Resolution must move the other aircraft instead"
+        True,
+        description="False if Tactical Resolution must move the other aircraft instead; it does "
+        "not apply to a conflict with a zone, where there is no other aircraft",
     )
     handling_rules: list[str] = Field(
         default_factory=list, description="Short rules for Tactical Resolution, one per item"
@@ -324,7 +326,8 @@ class ClassifiedConflict(BaseModel):
     )
     movable_aircraft: list[str] = Field(
         default_factory=list,
-        description="Aircraft involved that Tactical Resolution may move (FPO rules of 01)",
+        description="Aircraft involved that Tactical Resolution may move: the FPO rules of 01 "
+        "between two aircraft, always the aircraft in a conflict with a zone",
     )
     handling_rules: dict[str, list[str]] = Field(
         default_factory=dict,
@@ -357,6 +360,8 @@ class ClassifiedConflict(BaseModel):
         """Wrap a detector result with the context of ``01`` and ``01b``, not yet classified.
 
         An aircraft without an entry in ``priorities`` is a normal flight that may be moved.
+        ``may_be_moved=False`` means "move the other aircraft", so it only applies between two
+        aircraft: a priority flight alone against a zone has to avoid it like any other.
         """
         if isinstance(conflict, Conflict):
             involved = [conflict.aircraft_1, conflict.aircraft_2]
@@ -370,7 +375,9 @@ class ClassifiedConflict(BaseModel):
             conflict_id=conflict_id_for(conflict),
             **detection,
             priority_aircraft=[p.aircraft_id for p in own if p.level != "normal"],
-            movable_aircraft=[p.aircraft_id for p in own if p.may_be_moved],
+            movable_aircraft=[
+                p.aircraft_id for p in own if p.may_be_moved or isinstance(conflict, ZoneConflict)
+            ],
             handling_rules={p.aircraft_id: p.handling_rules for p in own if p.handling_rules},
             nearby_zones=list(nearby_zones),
         )

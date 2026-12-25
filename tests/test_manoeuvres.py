@@ -379,7 +379,17 @@ def test_no_movable_aircraft_means_no_option(graph):
     now = situation(graph, flight("AC1", "W-A-B"), flight("AC2", "B-A-W"), priorities=fixed)
     (entry,) = resolution_options(now).conflicts
     assert entry.options == []
-    assert "may be moved" in entry.note
+    assert "human controller" in entry.note
+
+
+@pytest.mark.parametrize("zone", [storm(lower_fl=100, upper_fl=500), airport()])
+def test_priority_aircraft_alone_against_a_zone_can_avoid_it(graph, zone):
+    """There is no other aircraft to move, so the priority flight goes around or waits."""
+    medevac = AircraftPriority(aircraft_id="AC1", level="priority", may_be_moved=False)
+    now = situation(graph, flight("AC1", "W-A-B-E"), priorities=[medevac], zones=[zone])
+    (conflict,) = now.conflicts
+    assert conflict.priority_aircraft == conflict.movable_aircraft == ["AC1"]
+    assert resolution_options(now).conflicts[0].options[0].conflict_free
 
 
 # --------------------------------------------------------------------------- ranking

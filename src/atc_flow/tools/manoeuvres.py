@@ -464,7 +464,7 @@ def _note(
     situation: Situation, conflict: ClassifiedConflict, options: Sequence[ManoeuvreOption]
 ) -> str:
     if not conflict.movable_aircraft:
-        return "No aircraft of this conflict may be moved (flight priority)."
+        return "Neither aircraft may be moved (flight priority): a human controller must decide."
     if any(o.conflict_free for o in options):
         return ""
     fixed = [a for a in conflict.movable_aircraft if a in situation.approved]
