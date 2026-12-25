@@ -350,9 +350,8 @@ def test_nearby_zones_reach_02(graph):
     ("candidate", "near"),
     [
         (zone(), True),
-        (zone(window=(1900, 2500)), True),  # starts exactly 15 min after the conflict
-        (zone(window=(1901, 2500)), False),
-        (zone(window=(0, 99)), False),  # ended more than 15 min before
+        (zone(window=(2800, 3500)), True),  # starts exactly 30 min after the conflict
+        (zone(window=(2801, 3500)), False),
         (zone(fl=(340, 400)), True),  # reachable with a 4000 ft climb
         (zone(fl=(350, 400)), False),
         (zone(fl=(0, 250)), False),
@@ -363,6 +362,17 @@ def test_nearby_zones_reach_02(graph):
 def test_nearby_zone_rule(graph, candidate, near):
     ids = nearby_zones([candidate], [["W", "X"], ["E", "X"]], 1000.0, [30000.0], graph)
     assert ids == ([candidate.zone_id] if near else [])
+
+
+def test_zone_that_ended_long_before_is_not_near(graph):
+    for time_s, near in ((1900.0, ["WX1"]), (1901.0, [])):  # 30 min after the end at 100 s
+        ended = zone(window=(0, 100))
+        assert nearby_zones([ended], [["W", "X"]], time_s, [30000.0], graph) == near
+
+
+def test_holding_aircraft_has_no_course(graph):
+    (label,) = classify(graph, pair(("X", "X"), ("W", "X")))
+    assert label.conflict_type == "crossing"
 
 
 def box(lat0, lon0, lat1, lon1):

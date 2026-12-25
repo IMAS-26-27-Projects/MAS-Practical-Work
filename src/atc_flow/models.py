@@ -89,6 +89,12 @@ ConflictType = Literal["head_on", "crossing", "same_direction", "aircraft_zone",
 ManoeuvreType = Literal["level_change", "speed_change", "delay_or_hold", "reroute"]
 """The four manoeuvres of the design (Task 1 report, Table "Manoeuvres")."""
 
+MAX_LEVEL_CHANGE_FT = 4000.0
+"""Largest level change. The weather snapshot and ``nearby_zones`` cover the same band."""
+
+MAX_DELAY_S = 1800
+"""Longest delay or hold. The weather snapshot and ``nearby_zones`` cover the same time."""
+
 Decision = Literal["approved", "rejected"]
 
 # --------------------------------------------------------------------------- shared pieces
@@ -469,10 +475,26 @@ class ManoeuvreOption(ManoeuvreChange):
     Only the tool writes options; agents refer to them by ``option_id``.
     """
 
-    option_id: str = Field(description="Unique id of the option, e.g. AC1-AC2@112.5/1")
-    conflict_free: bool = Field(description="True if the detector finds no conflict after it")
+    option_id: str = Field(
+        description="Conflict and manoeuvre, e.g. AC1-AC2@112.5/AC2-FL320; the same manoeuvre "
+        "has the same id on every retry"
+    )
+    conflict_free: bool = Field(
+        description="True if, after it, the aircraft it moves has no conflict and no other "
+        "aircraft gets a new one"
+    )
     remaining_conflicts: list[str] = Field(
-        default_factory=list, description="Conflict ids found by the detector after applying it"
+        default_factory=list,
+        description="Conflicts found by the detector after it: those of the aircraft it moves "
+        "and the new ones. The unrelated conflicts of the scenario are not listed",
+    )
+
+
+class SimulationResult(ManoeuvreOption):
+    """Output of ``ManoeuvreSimulatorTool``: the option plus the conflicts it leaves."""
+
+    resulting_conflicts: list[ClassifiedConflict] = Field(
+        default_factory=list, description="Detail of remaining_conflicts, with their context"
     )
 
 
@@ -483,6 +505,7 @@ class ConflictOptions(BaseModel):
     options: list[ManoeuvreOption] = Field(
         description="Simulated candidates, conflict-free and smallest deviation first"
     )
+    note: str = Field("", description="Why there is no option, or no conflict-free option")
 
 
 class ResolutionOptions(BaseModel):

@@ -49,6 +49,14 @@ class FlightPlan(BaseModel):
     route: list[str] = Field(description="Ordered waypoint ids (graph nodes)")
     departure_time_s: float = Field(ge=0)
     cruise_altitude_ft: float = Field(ge=0)
+    # Set by the manoeuvres of Tactical Resolution; the plans of the scenarios do not use them.
+    cruise_speed_kt: float | None = Field(
+        None, gt=0, description="Speed after a speed change; None = speed of the aircraft"
+    )
+    hold_node: str | None = Field(
+        None, description="Intermediate waypoint where the aircraft holds; None = no hold"
+    )
+    hold_s: float = Field(0, ge=0, description="Time holding at hold_node (s)")
 
 
 class TrajectoryPoint(BaseModel):
@@ -150,23 +158,32 @@ def build_trajectory(
     plan: FlightPlan, aircraft: Aircraft, graph: nx.Graph
 ) -> list[TrajectoryPoint]:
     """Time-stamped trajectory: constant speed and altitude, straight segments,
-    positions in the local plane of :func:`project`."""
+    positions in the local plane of :func:`project`.
+
+    A hold is one extra point at the same waypoint, ``hold_s`` later: the aircraft stays there,
+    so the detector checks it like any other (zero-length) segment. If the route visits the
+    waypoint twice, the aircraft holds the first time it passes after the departure.
+    """
+    speed_kt = plan.cruise_speed_kt or aircraft.speed_kt
+    hold_index = plan.route.index(plan.hold_node, 1) if plan.hold_node is not None else None
     trajectory: list[TrajectoryPoint] = []
     current_time = plan.departure_time_s
     for i, node_id in enumerate(plan.route):
         x_nm, y_nm = node_position(graph, node_id)
-        trajectory.append(
-            TrajectoryPoint(
-                node_id=node_id,
-                time_s=current_time,
-                x_nm=x_nm,
-                y_nm=y_nm,
-                altitude_ft=plan.cruise_altitude_ft,
-            )
+        point = TrajectoryPoint(
+            node_id=node_id,
+            time_s=current_time,
+            x_nm=x_nm,
+            y_nm=y_nm,
+            altitude_ft=plan.cruise_altitude_ft,
         )
+        trajectory.append(point)
+        if i == hold_index:
+            current_time += plan.hold_s
+            trajectory.append(point.model_copy(update={"time_s": current_time}))
         if i < len(plan.route) - 1:
             distance_nm = float(graph[node_id][plan.route[i + 1]]["distance_nm"])
-            current_time += distance_nm / aircraft.speed_kt * 3600.0
+            current_time += distance_nm / speed_kt * 3600.0
     return trajectory
 
 
@@ -235,6 +252,10 @@ def validate_plan(plan: FlightPlan, aircraft_ids: set[str], graph: nx.Graph) -> 
         for s, t in zip(plan.route[:-1], plan.route[1:], strict=False)
         if not graph.has_edge(s, t)
     ]
+    if (plan.hold_node is None) != (plan.hold_s == 0):
+        errors.append("hold_node and hold_s must be set together")
+    if plan.hold_node is not None and plan.hold_node not in plan.route[1:-1]:
+        errors.append(f"hold node is not an intermediate waypoint of the route: {plan.hold_node}")
     return errors
 
 

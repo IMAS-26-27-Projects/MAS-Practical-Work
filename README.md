@@ -223,6 +223,22 @@ for c in result.conflicts:
 
 The same function is exposed to the agents as `ConflictDetectionTool` (`src/atc_flow/tools/conflict_tool.py`), with optional custom thresholds.
 
+**Try the manoeuvres** on the output of a run (no LLM either):
+
+```python
+from atc_flow.tools.manoeuvres import load_situation, resolution_options
+
+situation = load_situation("output/02_surveillance.json")  # 04_safety_validation.json on a retry
+for conflict in resolution_options(situation, per_type=3).conflicts:
+    for option in conflict.options:
+        print(option.option_id, option.conflict_free)
+# AC1-AC2@112.5/AC1-FL320 True
+# AC1-AC2@112.5/AC2-FL320 True
+# ...
+```
+
+The agents use the same functions through `ResolutionOptionsTool` and `ManoeuvreSimulatorTool`. The limits and the ranking rule are documented in `src/atc_flow/tools/manoeuvres.py`.
+
 **Observability.** To inspect what each agent decided, which tool it called and with which arguments, enable CrewAI traces with `uv run crewai traces enable`; the run prints a link to its trace. Traces may contain prompts and outputs: check them before sharing a link.
 
 ## Inputs and outputs
@@ -329,6 +345,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 │       ├── conflict_detection.py   deterministic detector (no LLM), Pydantic models
 │       ├── conflict_tool.py        CrewAI BaseTool wrapper of the detector
 │       ├── inputs.py               schemas and loaders for optional scenario inputs
+│       ├── manoeuvres.py           ManoeuvreSimulatorTool and ResolutionOptionsTool
 │       ├── severity.py             SeverityTool: type, severity and order of the conflicts
 │       └── zones.py                distance to the constraint zones, nearby zones
 ├── data/scenarios/                 one folder per scenario

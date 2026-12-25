@@ -17,7 +17,7 @@ from typing import NamedTuple
 
 import networkx as nx
 
-from atc_flow.models import ConstraintZone
+from atc_flow.models import MAX_DELAY_S, MAX_LEVEL_CHANGE_FT, ConstraintZone
 from atc_flow.tools.conflict_detection import (
     FlightPlan,
     Point,
@@ -30,11 +30,11 @@ from atc_flow.tools.conflict_detection import (
 NEARBY_ZONE_DISTANCE_NM = 20.0
 """A zone is near a conflict if it is at most this far from the conflict segments."""
 
-NEARBY_ZONE_TIME_S = 900.0
+NEARBY_ZONE_TIME_S = float(MAX_DELAY_S)
 """...and active at most this long before or after the conflict (a delay could reach it)."""
 
-NEARBY_ZONE_ALTITUDE_FT = 4000.0
-"""...and its level band is within the largest level change of the design (4000 ft)."""
+NEARBY_ZONE_ALTITUDE_FT = MAX_LEVEL_CHANGE_FT
+"""...and its level band is within the largest level change (a level change could reach it)."""
 
 Segment = tuple[Point, Point]
 
