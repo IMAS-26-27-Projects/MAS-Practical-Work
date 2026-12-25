@@ -238,7 +238,47 @@ A scenario is a folder in `data/scenarios/`. All times are seconds from the star
 | `restricted_zones.json` | — | Restricted, military and danger areas: shape, flight-level band and active time windows. |
 | `airport_constraints.json` | — | Closures, ground stops, reduced capacity: airport node, movements affected and time window. |
 
-Missing optional files are read as empty lists, so the course scenarios work unchanged. Invalid flight plans (unknown aircraft, node or airway) are rejected with their reason and never repaired.
+Missing optional files are read as empty lists (`None` for `weather.json`), so the course scenarios work unchanged. Invalid flight plans (unknown aircraft, node or airway) are rejected with their reason and never repaired. All optional schemas and loaders live in `src/atc_flow/tools/inputs.py`, and weather hazard thresholds live in `config/hazard_thresholds.yaml`.
+
+**Optional file formats**
+
+- **`weather.json`** — downloaded once with `scripts/fetch_weather.py` (never fetched during a flow run):
+  ```bash
+  uv run python scripts/fetch_weather.py data/scenarios/sample_conflict \
+      --start 2026-12-17T12:00:00Z
+  ```
+  Covers the airspace graph bounding box + **20 NM** margin, every pressure level around the cruise levels (±4000 ft) and the scenario time window including the maximum allowed delay (`--max-delay-s`, default 1800 s). Structure: `scenario_start_utc`, `source`, `margin_nm`, `pressure_levels_hpa`, `hours_s`, and `grid_points` (`position` + hourly `time_utc`, `time_s`, `cape_j_kg`, `freezing_level_m`, and per-level `pressure_hpa`, `wind_speed_kt`, `wind_direction_deg`, `geopotential_height_m`, `temperature_c`).
+- **`restricted_zones.json`** — JSON array of airspace restrictions:
+  ```json
+  [
+    {
+      "zone_id": "R12",
+      "type": "restricted",
+      "geometry": {"kind": "circle", "center": {"latitude": 41.0, "longitude": 2.25}, "radius_nm": 10.0},
+      "lower_fl": 280,
+      "upper_fl": 340,
+      "time_windows": [{"start_s": 0, "end_s": 1800}],
+      "severity": "high",
+      "description": "Military exercise area"
+    }
+  ]
+  ```
+  `type` is `restricted`, `military` or `danger`; `geometry` is a `circle` (`center`, `radius_nm`) or `polygon` (`points`: at least 3 `{latitude, longitude}`).
+- **`airport_constraints.json`** — JSON array of airport restrictions (no altitude band):
+  ```json
+  [
+    {
+      "airport_node": "B",
+      "type": "reduced_capacity",
+      "affected_movements": "arrivals",
+      "time_windows": [{"start_s": 0, "end_s": 1800}],
+      "max_movements_per_hour": 10,
+      "severity": "medium",
+      "description": "Single runway operations"
+    }
+  ]
+  ```
+  `type` is `closure`, `ground_stop`, `reduced_capacity`, `works` or `incident`; `affected_movements` is `departures`, `arrivals` or `both`; `max_movements_per_hour` is required for (and only for) `reduced_capacity`.
 
 **Included scenarios**
 
@@ -278,6 +318,8 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 ├── pyproject.toml                  dependencies (crewai pinned to 1.15.22), ruff, pytest
 ├── uv.lock
 ├── .env.example                    model, scenario and output configuration
+├── config/
+│   └── hazard_thresholds.yaml      weather hazard thresholds with aviation references
 ├── src/atc_flow/
 │   ├── main.py                     the flow, its state and the routers
 │   ├── llm.py                      shared get_llm() loader from .env
@@ -286,6 +328,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 │   └── tools/
 │       ├── conflict_detection.py   deterministic detector (no LLM), Pydantic models
 │       ├── conflict_tool.py        CrewAI BaseTool wrapper of the detector
+│       ├── inputs.py               schemas and loaders for optional scenario inputs
 │       ├── severity.py             SeverityTool: type, severity and order of the conflicts
 │       └── zones.py                distance to the constraint zones, nearby zones
 ├── data/scenarios/                 one folder per scenario
@@ -293,6 +336,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 ├── scripts/
 │   ├── bootstrap_github.sh         labels, milestones, branch protection
 │   ├── check_llm.py                LLM connectivity check against .env
+│   ├── fetch_weather.py            one-shot Open-Meteo snapshot downloader
 │   ├── setup_board.sh              issues and project board
 │   └── vpn.sh                      URV VPN, to reach the department LLM
 ├── docs/
