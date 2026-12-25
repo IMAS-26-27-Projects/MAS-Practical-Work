@@ -228,7 +228,7 @@ OWN_MODELS = [
     obj
     for obj in vars(models).values()
     if isinstance(obj, type) and issubclass(obj, BaseModel) and obj.__module__ == models.__name__
-]
+] + [ZoneConflict]  # defined next to Conflict in the detector, but written by the team (#38)
 
 
 @pytest.mark.parametrize("model", OWN_MODELS, ids=lambda m: m.__name__)

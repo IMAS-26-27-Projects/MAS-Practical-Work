@@ -43,6 +43,7 @@ from atc_flow.tools.conflict_detection import (
     FlightPlan,
     PlanValidationError,
     TrajectoryPoint,
+    ZoneConflict,
 )
 
 # --------------------------------------------------------------------------- file names
@@ -276,16 +277,6 @@ class AirspaceConstraintsOutput(BaseModel):
 
 
 # --------------------------------------------------------------------------- 02 surveillance
-
-
-class ZoneConflict(BaseModel):
-    """An aircraft inside an active constraint zone."""
-
-    aircraft_id: str = Field(description="Aircraft that enters the zone")
-    zone_id: str = Field(description="Zone entered")
-    entry_time_s: float = Field(ge=0, description="Time the aircraft enters the zone")
-    exit_time_s: float = Field(ge=0, description="Time the aircraft leaves the zone")
-    segment: list[str] = Field(description="Route segment [from, to] where it enters")
 
 
 def conflict_id_for(conflict: Conflict | ZoneConflict) -> str:
