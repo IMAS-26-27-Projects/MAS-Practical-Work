@@ -248,7 +248,7 @@ A scenario is a folder in `data/scenarios/`. All times are seconds from the star
 | File | Required | Content |
 |---|:---:|---|
 | `airspace.graphml` | ✅ | Directed graph. Nodes = waypoints (`latitude`, `longitude`); edges = airways (`distance_nm`). |
-| `aircraft.json` | ✅ | `[{"id": "AC1", "speed_kt": 480}, ...]`, with an optional `status` (`STS/HOSP`, `STS/MEDEVAC`, `7700`). |
+| `aircraft.json` | ✅ | `[{"id": "AC1", "speed_kt": 480}, ...]`, with an optional `status` (`STS/HOSP`, `STS/MEDEVAC`, `7700`; all the codes are in `STATUS_RULES`, in `src/atc_flow/tools/data_management.py`). |
 | `flight_plans.json` | ✅ | `[{"aircraft_id": "AC1", "route": ["A", "B"], "departure_time_s": 0, "cruise_altitude_ft": 30000}, ...]`. The first and last waypoints are the airports. |
 | `weather.json` | — | Open-Meteo snapshot, downloaded once: wind, geopotential height, CAPE and freezing level per grid point, hour and pressure level. |
 | `restricted_zones.json` | — | Restricted, military and danger areas: shape, flight-level band and active time windows. |
@@ -344,6 +344,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 │   └── tools/
 │       ├── conflict_detection.py   deterministic detector (no LLM), Pydantic models
 │       ├── conflict_tool.py        CrewAI BaseTool wrapper of the detector
+│       ├── data_management.py      ScenarioLoaderTool, TrajectoryTool and PriorityRulesTool
 │       ├── inputs.py               schemas and loaders for optional scenario inputs
 │       ├── manoeuvres.py           ManoeuvreSimulatorTool and ResolutionOptionsTool
 │       ├── severity.py             SeverityTool: type, severity and order of the conflicts
