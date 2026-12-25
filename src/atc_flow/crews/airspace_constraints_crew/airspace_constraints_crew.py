@@ -24,7 +24,7 @@ from typing import Any
 from crewai import Agent, Crew, Process, Task, TaskOutput
 from crewai.agents.agent_builder.base_agent import BaseAgent
 from crewai.project import CrewBase, agent, before_kickoff, crew, task
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from atc_flow.llm import get_llm
 from atc_flow.models import (
@@ -64,13 +64,33 @@ class WeatherHazardReview(BaseModel):
     summary: str = Field("", description="One-sentence summary of the weather situation")
 
 
+def _parse_task_output(result: TaskOutput, model_cls: type[BaseModel]) -> Any | None:
+    """Return ``result.pydantic`` if present, else parse JSON from ``result.raw``.
+
+    In CrewAI 1.15.x, task guardrails may run before ``output_pydantic`` populates
+    ``result.pydantic``, so parsing ``result.raw`` handles both execution paths.
+    """
+    if isinstance(getattr(result, "pydantic", None), model_cls):
+        return result.pydantic
+    raw = (getattr(result, "raw", "") or "").strip()
+    if raw.startswith("```"):
+        lines = raw.splitlines()
+        raw = "\n".join(line for line in lines if not line.strip().startswith("```")).strip()
+    if not raw:
+        return None
+    try:
+        return model_cls.model_validate_json(raw)
+    except ValidationError:
+        return None
+
+
 def validate_coverage_output(
     result: TaskOutput, scenario_dir: str | None = None
 ) -> tuple[bool, Any]:
     """Guardrail for ``collect_weather``: output must match ``check_weather_snapshot``."""
-    model = result.pydantic
+    model = _parse_task_output(result, WeatherCoverageReport)
     if not isinstance(model, WeatherCoverageReport):
-        return (False, "Output must be a valid WeatherCoverageReport.")
+        return (False, "Output must be a valid WeatherCoverageReport JSON object.")
     if scenario_dir is not None:
         expected = check_weather_snapshot(scenario_dir)
         if model.present != expected.present:
@@ -94,16 +114,16 @@ def validate_coverage_output(
                 False,
                 f"coverage_gaps must match tool output {expected.coverage_gaps}.",
             )
-    return (True, model)
+    return (True, model.model_dump_json())
 
 
 def validate_hazard_review_output(
     result: TaskOutput, scenario_dir: str | None = None
 ) -> tuple[bool, Any]:
     """Guardrail for ``analyse_weather_hazards``: zone ids must match ``weather_hazards``."""
-    model = result.pydantic
+    model = _parse_task_output(result, WeatherHazardReview)
     if not isinstance(model, WeatherHazardReview):
-        return (False, "Output must be a valid WeatherHazardReview.")
+        return (False, "Output must be a valid WeatherHazardReview JSON object.")
     if scenario_dir is not None:
         expected_ids = [z.zone_id for z in analyse_weather_hazards(scenario_dir).zones]
         if sorted(model.zone_ids) != sorted(expected_ids):
@@ -115,16 +135,16 @@ def validate_hazard_review_output(
         unknown = set(model.descriptions) - set(expected_ids)
         if unknown:
             return (False, f"descriptions contains unknown zone_ids: {sorted(unknown)}.")
-    return (True, model)
+    return (True, model.model_dump_json())
 
 
 def validate_restrictions_output(
     result: TaskOutput, scenario_dir: str | None = None
 ) -> tuple[bool, Any]:
     """Guardrail for ``load_airspace_restrictions``: zones must match ``airspace_restrictions``."""
-    model = result.pydantic
+    model = _parse_task_output(result, AirspaceRestrictionsResult)
     if not isinstance(model, AirspaceRestrictionsResult):
-        return (False, "Output must be a valid AirspaceRestrictionsResult.")
+        return (False, "Output must be a valid AirspaceRestrictionsResult JSON object.")
     if scenario_dir is not None:
         expected = build_airspace_restriction_zones(scenario_dir)
         if [z.zone_id for z in sorted(model.zones, key=lambda z: z.zone_id)] != [
@@ -153,7 +173,7 @@ def validate_restrictions_output(
                     f"Zone {zone.zone_id!r} values do not match airspace_restrictions tool output; "
                     "do not alter any numbers or geometry.",
                 )
-    return (True, model)
+    return (True, model.model_dump_json())
 
 
 @CrewBase

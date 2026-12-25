@@ -249,13 +249,6 @@ def check_weather_snapshot(
 
 class WeatherSnapshotInput(BaseModel):
     scenario_dir: str = Field(..., description="Path to the scenario folder")
-    margin_nm: float = Field(DEFAULT_MARGIN_NM, ge=0, description="Required spatial margin (NM)")
-    altitude_margin_ft: float = Field(
-        DEFAULT_ALTITUDE_MARGIN_FT, ge=0, description="Required altitude margin around cruise (ft)"
-    )
-    max_delay_s: float = Field(
-        DEFAULT_MAX_DELAY_S, ge=0, description="Maximum allowed delay to cover (s)"
-    )
 
 
 class WeatherSnapshotTool(BaseTool):
@@ -267,20 +260,8 @@ class WeatherSnapshotTool(BaseTool):
     )
     args_schema: type[BaseModel] = WeatherSnapshotInput
 
-    def _run(
-        self,
-        scenario_dir: str,
-        margin_nm: float = DEFAULT_MARGIN_NM,
-        altitude_margin_ft: float = DEFAULT_ALTITUDE_MARGIN_FT,
-        max_delay_s: float = DEFAULT_MAX_DELAY_S,
-    ) -> str:
-        report = check_weather_snapshot(
-            scenario_dir,
-            margin_nm=margin_nm,
-            altitude_margin_ft=altitude_margin_ft,
-            max_delay_s=max_delay_s,
-        )
-        return report.model_dump_json(indent=2)
+    def _run(self, scenario_dir: str) -> str:
+        return check_weather_snapshot(scenario_dir).model_dump_json(indent=2)
 
 
 # --------------------------------------------------------------------------- WeatherHazardTool
@@ -478,10 +459,6 @@ def analyse_weather_hazards(
 
 class WeatherHazardInput(BaseModel):
     scenario_dir: str = Field(..., description="Path to the scenario folder")
-    thresholds_path: str = Field(
-        str(DEFAULT_THRESHOLDS_PATH),
-        description="Path to hazard_thresholds.yaml",
-    )
 
 
 class WeatherHazardTool(BaseTool):
@@ -493,13 +470,8 @@ class WeatherHazardTool(BaseTool):
     )
     args_schema: type[BaseModel] = WeatherHazardInput
 
-    def _run(
-        self,
-        scenario_dir: str,
-        thresholds_path: str = str(DEFAULT_THRESHOLDS_PATH),
-    ) -> str:
-        result = analyse_weather_hazards(scenario_dir, thresholds_path=thresholds_path)
-        return result.model_dump_json(indent=2)
+    def _run(self, scenario_dir: str) -> str:
+        return analyse_weather_hazards(scenario_dir).model_dump_json(indent=2)
 
 
 # ------------------------------------------------------------------------- AirspaceRestrictionTool
