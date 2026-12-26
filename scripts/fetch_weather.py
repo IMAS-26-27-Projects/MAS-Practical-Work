@@ -40,6 +40,7 @@ from atc_flow.tools.inputs import (
     WeatherGridPoint,
     WeatherHourlySample,
     WeatherSnapshot,
+    pressure_levels_for_altitude_band,
 )
 
 DEFAULT_OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
@@ -47,30 +48,6 @@ DEFAULT_MARGIN_NM = 20.0
 DEFAULT_GRID_STEP_NM = 20.0
 DEFAULT_ALTITUDE_MARGIN_FT = MAX_LEVEL_CHANGE_FT
 DEFAULT_MAX_DELAY_S = float(MAX_DELAY_S)
-
-# Standard ISA approximate pressure altitudes (ft) for Open-Meteo pressure levels (hPa),
-# ordered from highest altitude (lowest pressure) to lowest altitude (highest pressure).
-PRESSURE_LEVEL_ALTITUDE_FT: list[tuple[int, float]] = [
-    (30, 78_200.0),
-    (50, 67_500.0),
-    (70, 60_600.0),
-    (100, 53_100.0),
-    (150, 44_700.0),
-    (200, 38_700.0),
-    (250, 34_000.0),
-    (300, 30_100.0),
-    (400, 23_600.0),
-    (500, 18_300.0),
-    (600, 13_800.0),
-    (700, 9_900.0),
-    (800, 6_400.0),
-    (850, 4_800.0),
-    (900, 3_200.0),
-    (925, 2_500.0),
-    (950, 1_800.0),
-    (975, 1_100.0),
-    (1000, 360.0),
-]
 
 
 def parse_utc_datetime(raw: str) -> datetime:
@@ -86,23 +63,7 @@ def parse_utc_datetime(raw: str) -> datetime:
 
 def select_pressure_levels(min_alt_ft: float, max_alt_ft: float) -> list[int]:
     """Return sorted Open-Meteo pressure levels (hPa) bracketing ``[min_alt_ft, max_alt_ft]``."""
-    low = max(0.0, min_alt_ft)
-    high = max(low, max_alt_ft)
-
-    inside_indices = [
-        i for i, (_, alt) in enumerate(PRESSURE_LEVEL_ALTITUDE_FT) if low <= alt <= high
-    ]
-    if inside_indices:
-        first = max(0, inside_indices[0] - 1)
-        last = min(len(PRESSURE_LEVEL_ALTITUDE_FT) - 1, inside_indices[-1] + 1)
-        return sorted(PRESSURE_LEVEL_ALTITUDE_FT[i][0] for i in range(first, last + 1))
-
-    # Altitude band falls strictly between two adjacent standard levels: pick the two nearest.
-    ranked = sorted(
-        PRESSURE_LEVEL_ALTITUDE_FT,
-        key=lambda item: min(abs(item[1] - low), abs(item[1] - high)),
-    )
-    return sorted(hpa for hpa, _ in ranked[:2])
+    return pressure_levels_for_altitude_band(min_alt_ft, max_alt_ft)
 
 
 def _linspace(start: float, stop: float, step: float) -> list[float]:
