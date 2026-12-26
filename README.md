@@ -348,6 +348,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 │       ├── data_management.py      ScenarioLoaderTool, TrajectoryTool and PriorityRulesTool
 │       ├── inputs.py               schemas and loaders for optional scenario inputs
 │       ├── manoeuvres.py           ManoeuvreSimulatorTool and ResolutionOptionsTool
+│       ├── phraseology.py          PhraseologyTool: standard radio instruction of each approved manoeuvre
 │       ├── severity.py             SeverityTool: type, severity and order of the conflicts
 │       └── zones.py                distance to the constraint zones, nearby zones
 ├── data/scenarios/                 one folder per scenario
