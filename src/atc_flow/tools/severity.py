@@ -19,7 +19,7 @@ The Conflict Analyst (Surveillance) and the ATC Supervisor (Safety Validation) u
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import get_args
 
@@ -83,6 +83,8 @@ def conflict_type(
         zone = _zone(conflict, zones)
         return "airport" if zone.source == "airport" else "aircraft_zone"
     pair = conflict.aircraft_conflict
+    if pair.segment_1[0] == pair.segment_1[1] or pair.segment_2[0] == pair.segment_2[1]:
+        return "crossing"  # an aircraft that holds at a waypoint has no course
     angle = course_angle_deg(pair.segment_1, pair.segment_2, graph)
     if angle < SAME_TRACK_DEG:
         return "same_direction"
@@ -150,6 +152,9 @@ def detect_with_context(
 ) -> SurveillanceOutput:
     """Run the detector and add to each conflict the context of 01 and 01b, not yet classified.
 
+    The conflicts between two aircraft come first, then the aircraft inside a constraint zone
+    of 01b (one conflict per stay in a zone). The Conflict Analyst sets the final order.
+
     ``plans`` replaces the plans of 01, to judge the result of a set of manoeuvres.
 
     Each loss of separation is one conflict, even if it lasts several route segments (see
@@ -159,7 +164,7 @@ def detect_with_context(
     plans = data.flight_plans if plans is None else plans
     aircraft = {a.id: a for a in data.aircraft}
     altitude = {p.aircraft_id: p.cruise_altitude_ft for p in plans}
-    detection = detect_conflicts(data.aircraft, list(plans), graph)
+    detection = detect_conflicts(data.aircraft, list(plans), graph, zones=constraints.zones)
     in_conflict = {a for c in detection.conflicts for a in (c.aircraft_1, c.aircraft_2)}
     trajectories = {
         p.aircraft_id: build_trajectory(p, aircraft[p.aircraft_id], graph)
@@ -184,13 +189,27 @@ def detect_with_context(
             closest, data.priorities, [z.zone_id for z in constraints.zones if z.zone_id in near]
         )
         conflicts.append(conflict.model_copy(update={"time_to_conflict_s": encounter[0].time_s}))
-    # TODO(#38): add the zone conflicts of the detector here.
+    for zone_conflict in detection.zone_conflicts:
+        near = nearby_zones(
+            [z for z in constraints.zones if z.zone_id != zone_conflict.zone_id],
+            [zone_conflict.segment],
+            zone_conflict.entry_time_s,
+            [altitude[zone_conflict.aircraft_id]],
+            graph,
+        )
+        conflicts.append(ClassifiedConflict.from_detection(zone_conflict, data.priorities, near))
     return SurveillanceOutput(
         conflicts=conflicts,
         checked_aircraft=[p.aircraft_id for p in plans],
         lateral_threshold_nm=detection.lateral_threshold_nm,
         vertical_threshold_ft=detection.vertical_threshold_ft,
     )
+
+
+def never_cache(_args: object = None, _result: object = None) -> bool:
+    """``cache_function`` of the tools that read the intermediate files: on a retry the path is the
+    same but the content is not, so CrewAI must not reuse an old result."""
+    return False
 
 
 class SeverityInput(BaseModel):
@@ -213,6 +232,7 @@ class SeverityTool(BaseTool):
         "judge the proposed manoeuvres instead of the original flight plans."
     )
     args_schema: type[BaseModel] = SeverityInput
+    cache_function: Callable[..., bool] = never_cache
 
     def _run(self, output_dir: str, after_manoeuvres: bool = False) -> str:
         folder = Path(output_dir)
