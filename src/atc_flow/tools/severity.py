@@ -19,7 +19,7 @@ The Conflict Analyst (Surveillance) and the ATC Supervisor (Safety Validation) u
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import get_args
 
@@ -83,6 +83,8 @@ def conflict_type(
         zone = _zone(conflict, zones)
         return "airport" if zone.source == "airport" else "aircraft_zone"
     pair = conflict.aircraft_conflict
+    if pair.segment_1[0] == pair.segment_1[1] or pair.segment_2[0] == pair.segment_2[1]:
+        return "crossing"  # an aircraft that holds at a waypoint has no course
     angle = course_angle_deg(pair.segment_1, pair.segment_2, graph)
     if angle < SAME_TRACK_DEG:
         return "same_direction"
@@ -204,6 +206,12 @@ def detect_with_context(
     )
 
 
+def never_cache(_args: object = None, _result: object = None) -> bool:
+    """``cache_function`` of the tools that read the intermediate files: on a retry the path is the
+    same but the content is not, so CrewAI must not reuse an old result."""
+    return False
+
+
 class SeverityInput(BaseModel):
     output_dir: str = Field(
         ..., description="Folder with the intermediate files (01, 01b and, if needed, 03)"
@@ -224,6 +232,7 @@ class SeverityTool(BaseTool):
         "judge the proposed manoeuvres instead of the original flight plans."
     )
     args_schema: type[BaseModel] = SeverityInput
+    cache_function: Callable[..., bool] = never_cache
 
     def _run(self, output_dir: str, after_manoeuvres: bool = False) -> str:
         folder = Path(output_dir)

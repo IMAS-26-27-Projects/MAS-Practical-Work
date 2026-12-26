@@ -223,6 +223,22 @@ for c in result.conflicts:
 
 The same function is exposed to the agents as `ConflictDetectionTool` (`src/atc_flow/tools/conflict_tool.py`), with optional custom thresholds.
 
+**Try the manoeuvres** on the output of a run (no LLM either):
+
+```python
+from atc_flow.tools.manoeuvres import load_situation, resolution_options
+
+situation = load_situation("output/02_surveillance.json")  # 04_safety_validation.json on a retry
+for conflict in resolution_options(situation, per_type=3).conflicts:
+    for option in conflict.options:
+        print(option.option_id, option.conflict_free)
+# AC1-AC2@112.5/AC1-FL320 True
+# AC1-AC2@112.5/AC2-FL320 True
+# ...
+```
+
+The agents use the same functions through `ResolutionOptionsTool` and `ManoeuvreSimulatorTool`. The limits and the ranking rule are documented in `src/atc_flow/tools/manoeuvres.py`.
+
 **Observability.** To inspect what each agent decided, which tool it called and with which arguments, enable CrewAI traces with `uv run crewai traces enable`; the run prints a link to its trace. Traces may contain prompts and outputs: check them before sharing a link.
 
 ## Inputs and outputs
@@ -232,7 +248,7 @@ A scenario is a folder in `data/scenarios/`. All times are seconds from the star
 | File | Required | Content |
 |---|:---:|---|
 | `airspace.graphml` | ✅ | Directed graph. Nodes = waypoints (`latitude`, `longitude`); edges = airways (`distance_nm`). |
-| `aircraft.json` | ✅ | `[{"id": "AC1", "speed_kt": 480}, ...]`, with an optional `status` (`STS/HOSP`, `STS/MEDEVAC`, `7700`). |
+| `aircraft.json` | ✅ | `[{"id": "AC1", "speed_kt": 480}, ...]`, with an optional `status` (`STS/HOSP`, `STS/MEDEVAC`, `7700`; all the codes are in `STATUS_RULES`, in `src/atc_flow/tools/data_management.py`). |
 | `flight_plans.json` | ✅ | `[{"aircraft_id": "AC1", "route": ["A", "B"], "departure_time_s": 0, "cruise_altitude_ft": 30000}, ...]`. The first and last waypoints are the airports. |
 | `weather.json` | — | Open-Meteo snapshot, downloaded once: wind, geopotential height, CAPE and freezing level per grid point, hour and pressure level. |
 | `restricted_zones.json` | — | Restricted, military and danger areas: shape, flight-level band and active time windows. |
@@ -329,7 +345,9 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 │       ├── airspace_constraints.py WeatherSnapshotTool, WeatherHazardTool, AirspaceRestrictionTool
 │       ├── conflict_detection.py   deterministic detector (no LLM), Pydantic models
 │       ├── conflict_tool.py        CrewAI BaseTool wrapper of the detector
+│       ├── data_management.py      ScenarioLoaderTool, TrajectoryTool and PriorityRulesTool
 │       ├── inputs.py               schemas and loaders for optional scenario inputs
+│       ├── manoeuvres.py           ManoeuvreSimulatorTool and ResolutionOptionsTool
 │       ├── severity.py             SeverityTool: type, severity and order of the conflicts
 │       └── zones.py                distance to the constraint zones, nearby zones
 ├── data/scenarios/                 one folder per scenario
