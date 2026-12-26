@@ -160,6 +160,7 @@ Every crew obtains its LLM through `get_llm()` (`src/atc_flow/llm.py`), so you c
 | `LLM_TEMPERATURE` | Sampling temperature passed to `crewai.LLM` | `0.2` |
 | `ATC_SCENARIO` | Scenario folder used by `crewai run` | `data/scenarios/sample_conflict` |
 | `ATC_OUTPUT` | Folder for the intermediate files and the report | `output` |
+| `ATC_USE_LLM` | `true` runs the crews that are ready; otherwise each step runs its deterministic placeholder (no LLM, as in CI) | `false` |
 | `VPN_USER` | URV username for `scripts/vpn.sh` (never commit) | empty |
 
 **Switching between LLM backends**
@@ -201,6 +202,12 @@ ATC_SCENARIO=data/scenarios/sample_conflict_2 ATC_OUTPUT=output/c2 uv run kickof
 ```
 
 The intermediate files and `report.md` are written to `ATC_OUTPUT`.
+
+By default no LLM is called. To run the crews that are ready (now Surveillance & Conflict, [#45](../../issues/45)) with the LLM of `.env`:
+
+```bash
+ATC_USE_LLM=true uv run crewai run
+```
 
 **Plot the flow**
 

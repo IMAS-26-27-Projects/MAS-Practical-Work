@@ -1,16 +1,30 @@
-# Skeleton (issue #13). Full definitions: see the crew issue (#43-#48).
+# Surveillance & Conflict crew (issue #45). The values of 02 come from the tools; the analyst
+# only returns type, severity and order by conflict id, and a guardrail checks it.
 
 detect_conflicts:
   description: >
-    Run the conflict detection tool on the scenario {scenario_dir}.
+    Run the conflict detection tool once, with scenario_dir "{scenario_dir}" and
+    constraints_file "{output_dir}/01b_airspace_constraints.json".
+    List every conflict it returns: the two aircraft (or the aircraft and the zone), the time
+    and the route segment, copied from the tool output. List the invalid flight plans too, if
+    there are any. Do not add conflicts the tool did not report and do not compute any value.
   expected_output: >
-    The ids of the conflicts found by the tool and of the invalid flight plans. The numbers
-    are written to 02 by the flow from the tool output, not by you.
+    One line per conflict and one line per invalid flight plan, with the values exactly as the
+    tool returned them, or "No conflicts" if there are none.
   agent: radar_controller
 
 prioritise_conflicts:
   description: >
-    Classify and order the detected conflicts, referring to each one by its id.
+    Call the conflict severity tool with output_dir "{output_dir}". It returns every conflict
+    with its conflict_id, its conflict_type (found from the geometry), a suggested severity,
+    the time to the conflict, the priority flights and the nearby zones.
+    For each conflict: keep the conflict_type given by the tool, because it comes from the
+    geometry and cannot change; choose the severity (low, medium, high or critical), keeping
+    the tool's unless the time left, the closest distance or a priority flight justify another
+    one. Then order the conflicts, most urgent first.
+    Write every conflict_id exactly as the tool does, once each, and write no other number.
   expected_output: >
-    One entry per conflict id with its type and severity, most urgent first.
+    One entry per conflict_id with its conflict_type and severity, most urgent first.
   agent: conflict_analyst
+  context:
+    - detect_conflicts
