@@ -11,17 +11,26 @@ altitude, positions are projected to a local plane in nautical miles, and for ev
 route segments that overlap in time we compute the closest point of approach. A conflict is a
 pair of aircraft that are simultaneously within ``lateral_threshold_nm`` horizontally AND
 ``vertical_threshold_ft`` vertically.
+
+Given the constraint zones of ``01b``, the same detector also reports the aircraft that are
+inside an active zone (``zone_conflicts``, geometry in :mod:`atc_flow.tools.zones`). Without
+zones the result is exactly the one of the notebook.
 """
 
 from __future__ import annotations
 
 import json
 import math
+from collections.abc import Sequence
 from itertools import combinations
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import networkx as nx
 from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:  # imported at run time inside the functions: models imports this module
+    from atc_flow.models import ConstraintZone
 
 LATERAL_SEPARATION_NM = 5.0
 VERTICAL_SEPARATION_FT = 1000.0
@@ -40,6 +49,14 @@ class FlightPlan(BaseModel):
     route: list[str] = Field(description="Ordered waypoint ids (graph nodes)")
     departure_time_s: float = Field(ge=0)
     cruise_altitude_ft: float = Field(ge=0)
+    # Set by the manoeuvres of Tactical Resolution; the plans of the scenarios do not use them.
+    cruise_speed_kt: float | None = Field(
+        None, gt=0, description="Speed after a speed change; None = speed of the aircraft"
+    )
+    hold_node: str | None = Field(
+        None, description="Intermediate waypoint where the aircraft holds; None = no hold"
+    )
+    hold_s: float = Field(0, ge=0, description="Time holding at hold_node (s)")
 
 
 class TrajectoryPoint(BaseModel):
@@ -60,6 +77,20 @@ class Conflict(BaseModel):
     segment_2: list[str]
 
 
+class ZoneConflict(BaseModel):
+    """An aircraft inside an active constraint zone (detected by :mod:`atc_flow.tools.zones`).
+
+    For an airport constraint the aircraft does not fly through an area: the movement (departure
+    or arrival) happens at one instant, so ``entry_time_s == exit_time_s``.
+    """
+
+    aircraft_id: str = Field(description="Aircraft that enters the zone")
+    zone_id: str = Field(description="Zone entered")
+    entry_time_s: float = Field(ge=0, description="Time the aircraft enters the zone")
+    exit_time_s: float = Field(ge=0, description="Time the aircraft leaves the zone")
+    segment: list[str] = Field(description="Route segment [from, to] where it enters")
+
+
 class PlanValidationError(BaseModel):
     aircraft_id: str
     errors: list[str]
@@ -67,13 +98,16 @@ class PlanValidationError(BaseModel):
 
 class DetectionResult(BaseModel):
     conflicts: list[Conflict] = Field(default_factory=list)
+    zone_conflicts: list[ZoneConflict] = Field(
+        default_factory=list, description="Aircraft inside an active constraint zone"
+    )
     validation_errors: list[PlanValidationError] = Field(default_factory=list)
     lateral_threshold_nm: float = LATERAL_SEPARATION_NM
     vertical_threshold_ft: float = VERTICAL_SEPARATION_FT
 
     @property
     def has_conflicts(self) -> bool:
-        return bool(self.conflicts)
+        return bool(self.conflicts or self.zone_conflicts)
 
 
 # --------------------------------------------------------------------------- loading
@@ -102,33 +136,54 @@ def load_flight_plans(path: str | Path) -> list[FlightPlan]:
 # --------------------------------------------------------------------------- geometry
 
 
-def build_trajectory(
-    plan: FlightPlan, aircraft: Aircraft, graph: nx.Graph
-) -> list[TrajectoryPoint]:
-    """Time-stamped trajectory: constant speed and altitude, straight segments,
-    equirectangular projection centred on the mean of all graph nodes."""
+Point = tuple[float, float]
+
+
+def project(graph: nx.Graph, latitude: float, longitude: float) -> Point:
+    """Local plane in nautical miles: equirectangular projection centred on the mean of all
+    graph nodes. Everything that is compared with a trajectory must use it."""
     latitudes = [float(n["latitude"]) for n in graph.nodes.values()]
     longitudes = [float(n["longitude"]) for n in graph.nodes.values()]
     lat0 = sum(latitudes) / len(latitudes)
     lon0 = sum(longitudes) / len(longitudes)
+    return (longitude - lon0) * 60.0 * math.cos(math.radians(lat0)), (latitude - lat0) * 60.0
 
+
+def node_position(graph: nx.Graph, node_id: str) -> Point:
+    node = graph.nodes[node_id]
+    return project(graph, float(node["latitude"]), float(node["longitude"]))
+
+
+def build_trajectory(
+    plan: FlightPlan, aircraft: Aircraft, graph: nx.Graph
+) -> list[TrajectoryPoint]:
+    """Time-stamped trajectory: constant speed and altitude, straight segments,
+    positions in the local plane of :func:`project`.
+
+    A hold is one extra point at the same waypoint, ``hold_s`` later: the aircraft stays there,
+    so the detector checks it like any other (zero-length) segment. If the route visits the
+    waypoint twice, the aircraft holds the first time it passes after the departure.
+    """
+    speed_kt = plan.cruise_speed_kt or aircraft.speed_kt
+    hold_index = plan.route.index(plan.hold_node, 1) if plan.hold_node is not None else None
     trajectory: list[TrajectoryPoint] = []
     current_time = plan.departure_time_s
     for i, node_id in enumerate(plan.route):
-        node = graph.nodes[node_id]
-        lat, lon = float(node["latitude"]), float(node["longitude"])
-        trajectory.append(
-            TrajectoryPoint(
-                node_id=node_id,
-                time_s=current_time,
-                x_nm=(lon - lon0) * 60.0 * math.cos(math.radians(lat0)),
-                y_nm=(lat - lat0) * 60.0,
-                altitude_ft=plan.cruise_altitude_ft,
-            )
+        x_nm, y_nm = node_position(graph, node_id)
+        point = TrajectoryPoint(
+            node_id=node_id,
+            time_s=current_time,
+            x_nm=x_nm,
+            y_nm=y_nm,
+            altitude_ft=plan.cruise_altitude_ft,
         )
+        trajectory.append(point)
+        if i == hold_index:
+            current_time += plan.hold_s
+            trajectory.append(point.model_copy(update={"time_s": current_time}))
         if i < len(plan.route) - 1:
             distance_nm = float(graph[node_id][plan.route[i + 1]]["distance_nm"])
-            current_time += distance_nm / aircraft.speed_kt * 3600.0
+            current_time += distance_nm / speed_kt * 3600.0
     return trajectory
 
 
@@ -197,6 +252,10 @@ def validate_plan(plan: FlightPlan, aircraft_ids: set[str], graph: nx.Graph) -> 
         for s, t in zip(plan.route[:-1], plan.route[1:], strict=False)
         if not graph.has_edge(s, t)
     ]
+    if (plan.hold_node is None) != (plan.hold_s == 0):
+        errors.append("hold_node and hold_s must be set together")
+    if plan.hold_node is not None and plan.hold_node not in plan.route[1:-1]:
+        errors.append(f"hold node is not an intermediate waypoint of the route: {plan.hold_node}")
     return errors
 
 
@@ -206,8 +265,10 @@ def detect_conflicts(
     graph: nx.Graph,
     lateral_threshold_nm: float = LATERAL_SEPARATION_NM,
     vertical_threshold_ft: float = VERTICAL_SEPARATION_FT,
+    zones: Sequence[ConstraintZone] = (),
 ) -> DetectionResult:
-    """Detect every loss of separation between pairs of planned trajectories."""
+    """Detect every loss of separation between pairs of planned trajectories and, if ``zones``
+    are given, every aircraft inside an active constraint zone."""
     aircraft_by_id = {a.id: a for a in aircraft_list}
     result = DetectionResult(
         lateral_threshold_nm=lateral_threshold_nm, vertical_threshold_ft=vertical_threshold_ft
@@ -248,15 +309,86 @@ def detect_conflicts(
                             segment_2=[p2_start.node_id, p2_end.node_id],
                         )
                     )
+    if zones:
+        from atc_flow.tools.zones import detect_zone_conflicts
+
+        valid = [p for p in flight_plans if p.aircraft_id in trajectories]
+        result.zone_conflicts = detect_zone_conflicts(valid, trajectories, zones, graph)
     return result
 
 
-def detect_conflicts_in_scenario(scenario_dir: str | Path, **thresholds: float) -> DetectionResult:
-    """Run the detector on a folder with airspace.graphml, aircraft.json, flight_plans.json."""
+def _separation_at(
+    traj1: list[TrajectoryPoint], traj2: list[TrajectoryPoint], time_s: float
+) -> tuple[float, float]:
+    """Horizontal (NM) and vertical (ft) separation when both aircraft are flying."""
+    positions = []
+    for trajectory in (traj1, traj2):
+        legs = zip(trajectory[:-1], trajectory[1:], strict=True)
+        p0, p1 = next(leg for leg in legs if time_s <= leg[1].time_s)
+        positions.append(position_at(p0, p1, time_s))
+    (x1, y1, alt1), (x2, y2, alt2) = positions
+    return math.hypot(x1 - x2, y1 - y2), abs(alt1 - alt2)
+
+
+def group_encounters(
+    detection: DetectionResult, trajectories: dict[str, list[TrajectoryPoint]]
+) -> list[list[Conflict]]:
+    """Group the conflicts of :func:`detect_conflicts` that are one single loss of separation.
+
+    The detector returns one conflict per pair of route segments, so two aircraft that stay too
+    close along several segments give several conflicts. Two consecutive conflicts of a pair are
+    the same encounter if the separation is not recovered between them. Within a pair of segments
+    the distance is a convex function of time, so checking the waypoints in between is enough.
+    """
+    by_pair: dict[tuple[str, str], list[Conflict]] = {}
+    for conflict in detection.conflicts:
+        by_pair.setdefault((conflict.aircraft_1, conflict.aircraft_2), []).append(conflict)
+
+    encounters: list[list[Conflict]] = []
+    for (ac1, ac2), conflicts in by_pair.items():
+        traj1, traj2 = trajectories[ac1], trajectories[ac2]
+        waypoint_times = [p.time_s for p in [*traj1, *traj2]]
+        conflicts = sorted(conflicts, key=lambda c: c.time_s)
+        group = [conflicts[0]]
+        for previous, current in zip(conflicts[:-1], conflicts[1:], strict=True):
+            separations = [
+                _separation_at(traj1, traj2, t)
+                for t in waypoint_times
+                if previous.time_s < t < current.time_s
+            ]
+            if all(
+                horizontal <= detection.lateral_threshold_nm
+                and vertical <= detection.vertical_threshold_ft
+                for horizontal, vertical in separations
+            ):
+                group.append(current)
+            else:
+                encounters.append(group)
+                group = [current]
+        encounters.append(group)
+    return encounters
+
+
+def load_zones(constraints_file: str | Path) -> list[ConstraintZone]:
+    """Constraint zones of a ``01b_airspace_constraints.json`` file."""
+    from atc_flow.models import AirspaceConstraintsOutput, read_output
+
+    return read_output(Path(constraints_file), AirspaceConstraintsOutput).zones
+
+
+def detect_conflicts_in_scenario(
+    scenario_dir: str | Path, constraints_file: str | Path | None = None, **thresholds: float
+) -> DetectionResult:
+    """Run the detector on a folder with airspace.graphml, aircraft.json, flight_plans.json.
+
+    ``constraints_file`` (optional) is a ``01b_airspace_constraints.json``: its zones are
+    checked too.
+    """
     scenario_dir = Path(scenario_dir)
     return detect_conflicts(
         load_aircraft(scenario_dir / "aircraft.json"),
         load_flight_plans(scenario_dir / "flight_plans.json"),
         load_airspace_graph(scenario_dir / "airspace.graphml"),
+        zones=load_zones(constraints_file) if constraints_file else (),
         **thresholds,
     )

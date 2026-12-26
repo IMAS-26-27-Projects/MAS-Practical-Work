@@ -26,7 +26,6 @@ Run:
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 from collections.abc import Mapping
@@ -42,12 +41,8 @@ from atc_flow.models import (
     SAFETY_VALIDATION_FILE,
     SURVEILLANCE_FILE,
     TACTICAL_RESOLUTION_FILE,
-    AircraftPriority,
-    AircraftRecord,
     AirspaceConstraintsOutput,
     ClassifiedConflict,
-    ConflictClassification,
-    ConflictClassifications,
     DataManagementOutput,
     Manoeuvre,
     SafetyValidationOutput,
@@ -55,19 +50,15 @@ from atc_flow.models import (
     SupervisorReviews,
     SurveillanceOutput,
     TacticalOutput,
-    Trajectory,
     ValidationDecision,
     read_output,
     write_output,
 )
 from atc_flow.tools.conflict_detection import (
-    PlanValidationError,
-    build_trajectory,
-    detect_conflicts,
     load_airspace_graph,
-    load_flight_plans,
-    validate_plan,
 )
+from atc_flow.tools.data_management import prepare_scenario
+from atc_flow.tools.severity import classify_conflicts, detect_with_context
 
 DEFAULT_SCENARIO = "data/scenarios/sample_conflict"
 
@@ -106,28 +97,6 @@ class ATCState(BaseModel):
     flagged_conflicts: list[str] = Field(
         default_factory=list, description="Conflicts that require a human controller"
     )
-
-
-def classify_conflicts(surveillance: SurveillanceOutput) -> ConflictClassifications:
-    """TODO(crew): Conflict Analyst with SeverityTool (#40, #45). Placeholder rule: type from
-    the segments, severity "medium", earliest conflict first. Returns ids and labels only."""
-    classifications = []
-    for conflict in sorted(surveillance.conflicts, key=lambda c: c.time_to_conflict_s):
-        c = conflict.aircraft_conflict
-        if c is None:
-            conflict_type = "aircraft_zone"
-        elif c.segment_1 == list(reversed(c.segment_2)):
-            conflict_type = "head_on"
-        elif c.segment_1 == c.segment_2:
-            conflict_type = "same_direction"
-        else:
-            conflict_type = "crossing"
-        classifications.append(
-            ConflictClassification(
-                conflict_id=conflict.conflict_id, conflict_type=conflict_type, severity="medium"
-            )
-        )
-    return ConflictClassifications(classifications=classifications)
 
 
 def placeholder_manoeuvre(
@@ -206,43 +175,9 @@ class ATCFlow(Flow[ATCState]):
 
     @start()
     def data_management(self):
-        """TODO(crew): Data Management Crew - validate and normalise the input files."""
-        scenario = Path(self.state.scenario_dir)
-        missing = [
-            f
-            for f in ("airspace.graphml", "aircraft.json", "flight_plans.json")
-            if not (scenario / f).exists()
-        ]
-        if missing:
-            raise FileNotFoundError(f"Scenario {scenario} is missing: {', '.join(missing)}")
-
-        graph = load_airspace_graph(scenario / "airspace.graphml")
-        aircraft = [
-            AircraftRecord(**item)
-            for item in json.loads((scenario / "aircraft.json").read_text(encoding="utf-8"))
-        ]
-        by_id = {a.id: a for a in aircraft}
-        data = DataManagementOutput(
-            scenario_dir=str(scenario),
-            aircraft=aircraft,
-            flight_plans=[],
-            priorities=[AircraftPriority(aircraft_id=a.id) for a in aircraft],
-        )
-        for plan in load_flight_plans(scenario / "flight_plans.json"):
-            errors = validate_plan(plan, set(by_id), graph)
-            if errors:
-                data.rejected_plans.append(
-                    PlanValidationError(aircraft_id=plan.aircraft_id, errors=errors)
-                )
-                continue
-            data.flight_plans.append(plan)
-            data.trajectories.append(
-                Trajectory(
-                    aircraft_id=plan.aircraft_id,
-                    points=build_trajectory(plan, by_id[plan.aircraft_id], graph),
-                )
-            )
-        self.state.data = data
+        """TODO(crew): Data Management Crew - agents call ScenarioLoaderTool, TrajectoryTool and
+        PriorityRulesTool; until then code calls the same functions."""
+        self.state.data = prepare_scenario(self.state.scenario_dir)
         write_output(self._path(DATA_MANAGEMENT_FILE), self.state.data)
 
     @listen(data_management)
@@ -257,24 +192,16 @@ class ATCFlow(Flow[ATCState]):
 
     @listen(airspace_constraints)
     def surveillance(self):
-        """TODO(crew): Surveillance & Conflict Crew - agents call ConflictDetectionTool.
+        """TODO(crew): Surveillance & Conflict Crew - agents call ConflictDetectionTool and
+        SeverityTool; until then code calls the same functions.
 
         Code adds to each conflict the context of 01 and 01b, so 02 is self-contained. The
         Conflict Analyst only returns type, severity and order by conflict id; code applies them.
         """
-        data = self.state.data
-        detection = detect_conflicts(data.aircraft, data.flight_plans, self._graph())
-        surveillance = SurveillanceOutput(
-            # TODO(#40): pass nearby_zones from the zones of 01b.
-            conflicts=[
-                ClassifiedConflict.from_detection(c, data.priorities) for c in detection.conflicts
-            ],
-            checked_aircraft=[p.aircraft_id for p in data.flight_plans],
-            lateral_threshold_nm=detection.lateral_threshold_nm,
-            vertical_threshold_ft=detection.vertical_threshold_ft,
-        )
-        self.state.surveillance = surveillance.with_classifications(
-            classify_conflicts(surveillance)
+        constraints, graph = self.state.constraints, self._graph()
+        found = detect_with_context(self.state.data, constraints, graph)
+        self.state.surveillance = found.with_classifications(
+            classify_conflicts(found, graph, constraints.zones)
         )
         write_output(self._path(SURVEILLANCE_FILE), self.state.surveillance)
 
@@ -331,14 +258,12 @@ class ATCFlow(Flow[ATCState]):
         for manoeuvre in tactical.manoeuvres:
             # One plan per aircraft is guaranteed by TacticalOutput, so nothing is overwritten.
             plans[manoeuvre.aircraft_id] = manoeuvre.modified_flight_plan
-        detection = detect_conflicts(data.aircraft, list(plans.values()), self._graph())
         # Remaining conflicts with their context, also the new ones that are not in 02.
+        constraints, graph = self.state.constraints, self._graph()
+        after = detect_with_context(data, constraints, graph, list(plans.values()))
+        after = after.with_classifications(classify_conflicts(after, graph, constraints.zones))
         remaining = {
-            m.conflict_id: [
-                ClassifiedConflict.from_detection(c, data.priorities)
-                for c in detection.conflicts
-                if m.aircraft_id in (c.aircraft_1, c.aircraft_2)
-            ]
+            m.conflict_id: [c for c in after.conflicts if m.aircraft_id in c.aircraft]
             for m in tactical.manoeuvres
         }
         reviews = review_manoeuvres(tactical, remaining)

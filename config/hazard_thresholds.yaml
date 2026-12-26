@@ -1,0 +1,28 @@
+# Weather hazard thresholds used by the Airspace Constraints crew (WeatherHazardTool).
+# Every threshold is kept here with its aviation reference so no magic numbers live in code.
+
+convective_storm:
+  # Convective Available Potential Energy (CAPE) threshold for significant convective
+  # thunderstorm activity (moderate-to-strong instability).
+  # Source: NOAA / NWS Storm Prediction Center convective instability guidelines
+  # (CAPE >= 1000 J/kg indicates moderate-to-strong instability capable of deep convection).
+  cape_j_kg: 1000.0
+  # Lateral avoidance buffer around active convective cells.
+  # Source: SKYbrary "ATC Operations - Weather Avoidance Scenarios" & FAA AIM 7-1-29
+  # (avoid severe thunderstorms by at least 20 NM).
+  buffer_nm: 20.0
+
+turbulence:
+  # Upper-level wind speed above which a flight level is flagged as potentially turbulent
+  # (strong jet-stream core / wind-shear environment).
+  # Source: ICAO Annex 3 & SKYbrary "Clear Air Turbulence (CAT)" operational guidance
+  # (strong upper-level winds >= 60 kt associated with jet-stream shear zones).
+  wind_speed_kt: 60.0
+
+icing:
+  # Static air temperature band where supercooled liquid water droplets are most likely
+  # to cause airframe icing in clouds / convective environments.
+  # Source: SKYbrary "In-Flight Icing" & FAA AC 91-74B (Pilot Guide: Flight in Icing Conditions),
+  # which identify 0 C to -20 C as the primary supercooled liquid water icing envelope.
+  min_temp_c: -20.0
+  max_temp_c: 0.0

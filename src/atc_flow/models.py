@@ -43,6 +43,7 @@ from atc_flow.tools.conflict_detection import (
     FlightPlan,
     PlanValidationError,
     TrajectoryPoint,
+    ZoneConflict,
 )
 
 # --------------------------------------------------------------------------- file names
@@ -87,6 +88,12 @@ ConflictType = Literal["head_on", "crossing", "same_direction", "aircraft_zone",
 
 ManoeuvreType = Literal["level_change", "speed_change", "delay_or_hold", "reroute"]
 """The four manoeuvres of the design (Task 1 report, Table "Manoeuvres")."""
+
+MAX_LEVEL_CHANGE_FT = 4000.0
+"""Largest level change. The weather snapshot and ``nearby_zones`` cover the same band."""
+
+MAX_DELAY_S = 1800
+"""Longest delay or hold. The weather snapshot and ``nearby_zones`` cover the same time."""
 
 Decision = Literal["approved", "rejected"]
 
@@ -165,7 +172,9 @@ class AircraftPriority(BaseModel):
     aircraft_id: str = Field(description="Aircraft the priority applies to")
     level: PriorityLevel = Field("normal", description="normal, priority or emergency")
     may_be_moved: bool = Field(
-        True, description="False if Tactical Resolution must move the other aircraft instead"
+        True,
+        description="False if Tactical Resolution must move the other aircraft instead; it does "
+        "not apply to a conflict with a zone, where there is no other aircraft",
     )
     handling_rules: list[str] = Field(
         default_factory=list, description="Short rules for Tactical Resolution, one per item"
@@ -278,16 +287,6 @@ class AirspaceConstraintsOutput(BaseModel):
 # --------------------------------------------------------------------------- 02 surveillance
 
 
-class ZoneConflict(BaseModel):
-    """An aircraft inside an active constraint zone."""
-
-    aircraft_id: str = Field(description="Aircraft that enters the zone")
-    zone_id: str = Field(description="Zone entered")
-    entry_time_s: float = Field(ge=0, description="Time the aircraft enters the zone")
-    exit_time_s: float = Field(ge=0, description="Time the aircraft leaves the zone")
-    segment: list[str] = Field(description="Route segment [from, to] where it enters")
-
-
 def conflict_id_for(conflict: Conflict | ZoneConflict) -> str:
     """Stable identifier, the same in every file and on every retry.
 
@@ -319,19 +318,21 @@ class ClassifiedConflict(BaseModel):
     severity: Severity | None = Field(
         None, description="Set by the Conflict Analyst; None until classified"
     )
-    time_to_conflict_s: float = Field(ge=0, description="Seconds from scenario start")
+    time_to_conflict_s: float = Field(
+        ge=0, description="Seconds from scenario start to the first detection of the conflict"
+    )
     priority_aircraft: list[str] = Field(
         default_factory=list, description="Aircraft involved with a priority or emergency level"
     )
     movable_aircraft: list[str] = Field(
         default_factory=list,
-        description="Aircraft involved that Tactical Resolution may move (FPO rules of 01)",
+        description="Aircraft involved that Tactical Resolution may move: the FPO rules of 01 "
+        "between two aircraft, always the aircraft in a conflict with a zone",
     )
     handling_rules: dict[str, list[str]] = Field(
         default_factory=dict,
         description="FPO handling rules of the aircraft involved, by aircraft id",
     )
-    # TODO(#40): filled from the zones of 01b; empty until then (there is no 01b step yet).
     nearby_zones: list[str] = Field(
         default_factory=list,
         description="Ids of the constraint zones of 01b to keep in mind when solving it",
@@ -359,6 +360,8 @@ class ClassifiedConflict(BaseModel):
         """Wrap a detector result with the context of ``01`` and ``01b``, not yet classified.
 
         An aircraft without an entry in ``priorities`` is a normal flight that may be moved.
+        ``may_be_moved=False`` means "move the other aircraft", so it only applies between two
+        aircraft: a priority flight alone against a zone has to avoid it like any other.
         """
         if isinstance(conflict, Conflict):
             involved = [conflict.aircraft_1, conflict.aircraft_2]
@@ -372,7 +375,9 @@ class ClassifiedConflict(BaseModel):
             conflict_id=conflict_id_for(conflict),
             **detection,
             priority_aircraft=[p.aircraft_id for p in own if p.level != "normal"],
-            movable_aircraft=[p.aircraft_id for p in own if p.may_be_moved],
+            movable_aircraft=[
+                p.aircraft_id for p in own if p.may_be_moved or isinstance(conflict, ZoneConflict)
+            ],
             handling_rules={p.aircraft_id: p.handling_rules for p in own if p.handling_rules},
             nearby_zones=list(nearby_zones),
         )
@@ -477,10 +482,26 @@ class ManoeuvreOption(ManoeuvreChange):
     Only the tool writes options; agents refer to them by ``option_id``.
     """
 
-    option_id: str = Field(description="Unique id of the option, e.g. AC1-AC2@112.5/1")
-    conflict_free: bool = Field(description="True if the detector finds no conflict after it")
+    option_id: str = Field(
+        description="Conflict and manoeuvre, e.g. AC1-AC2@112.5/AC2-FL320; the same manoeuvre "
+        "has the same id on every retry"
+    )
+    conflict_free: bool = Field(
+        description="True if, after it, the aircraft it moves has no conflict and no other "
+        "aircraft gets a new one"
+    )
     remaining_conflicts: list[str] = Field(
-        default_factory=list, description="Conflict ids found by the detector after applying it"
+        default_factory=list,
+        description="Conflicts found by the detector after it: those of the aircraft it moves "
+        "and the new ones. The unrelated conflicts of the scenario are not listed",
+    )
+
+
+class SimulationResult(ManoeuvreOption):
+    """Output of ``ManoeuvreSimulatorTool``: the option plus the conflicts it leaves."""
+
+    resulting_conflicts: list[ClassifiedConflict] = Field(
+        default_factory=list, description="Detail of remaining_conflicts, with their context"
     )
 
 
@@ -491,6 +512,7 @@ class ConflictOptions(BaseModel):
     options: list[ManoeuvreOption] = Field(
         description="Simulated candidates, conflict-free and smallest deviation first"
     )
+    note: str = Field("", description="Why there is no option, or no conflict-free option")
 
 
 class ResolutionOptions(BaseModel):
