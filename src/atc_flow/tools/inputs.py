@@ -29,6 +29,59 @@ AIRPORT_CONSTRAINTS_FILE = "airport_constraints.json"
 
 DEFAULT_THRESHOLDS_PATH = Path(__file__).resolve().parents[3] / "config" / "hazard_thresholds.yaml"
 
+# Single source of truth: Open-Meteo isobaric levels (hPa) -> standard ISA flight level (FL,
+# hundreds of feet), ordered from highest altitude (lowest pressure) to lowest altitude.
+# Source: ICAO Doc 7488 (Manual of the ICAO Standard Atmosphere).
+PRESSURE_LEVEL_TO_FL: dict[int, int] = {
+    30: 782,
+    50: 675,
+    70: 606,
+    100: 531,
+    150: 447,
+    200: 387,
+    250: 340,
+    300: 301,
+    400: 236,
+    500: 183,
+    600: 138,
+    700: 99,
+    800: 64,
+    850: 48,
+    900: 32,
+    925: 25,
+    950: 18,
+    975: 11,
+    1000: 4,
+}
+
+
+def pressure_hpa_to_fl(pressure_hpa: int) -> int:
+    """Map an isobaric pressure level (hPa) to its standard ISA flight level (hundreds of ft)."""
+    if pressure_hpa in PRESSURE_LEVEL_TO_FL:
+        return PRESSURE_LEVEL_TO_FL[pressure_hpa]
+    if pressure_hpa <= 0:
+        raise ValueError(f"pressure_hpa must be positive, got {pressure_hpa}")
+    # Standard ISA barometric formula fallback for non-table pressure levels.
+    alt_ft = 145_366.45 * (1.0 - (pressure_hpa / 1013.25) ** 0.190284)
+    return max(0, round(alt_ft / 100.0))
+
+
+def pressure_levels_for_altitude_band(min_alt_ft: float, max_alt_ft: float) -> list[int]:
+    """Return sorted standard pressure levels (hPa) bracketing ``[min_alt_ft, max_alt_ft]``."""
+    low_fl = max(0.0, min_alt_ft) / 100.0
+    high_fl = max(low_fl, max_alt_ft / 100.0)
+    ordered = list(PRESSURE_LEVEL_TO_FL.items())
+
+    inside = [i for i, (_, fl) in enumerate(ordered) if low_fl <= fl <= high_fl]
+    if inside:
+        first = max(0, inside[0] - 1)
+        last = min(len(ordered) - 1, inside[-1] + 1)
+        return sorted(ordered[i][0] for i in range(first, last + 1))
+
+    ranked = sorted(ordered, key=lambda item: min(abs(item[1] - low_fl), abs(item[1] - high_fl)))
+    return sorted(hpa for hpa, _ in ranked[:2])
+
+
 RestrictedZoneType = Literal["restricted", "military", "danger"]
 RestrictedZoneGeometry = Annotated[CircleArea | PolygonArea, Field(discriminator="kind")]
 

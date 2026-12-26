@@ -53,7 +53,10 @@ def _make_scenario_with_optionals(tmp_path: Path) -> Path:
     dest = tmp_path / "scenario_with_optionals"
     shutil.copytree(SCENARIOS_DIR / "sample_conflict", dest)
 
-    coords = [(40.6, 1.5), (40.6, 3.0), (41.4, 1.5), (41.4, 3.0)]
+    # Real <=20 NM step grid covering sample_conflict (A: 41.0,2.0; B: 41.0,2.5) + 20 NM.
+    lats = [40.66, 40.89, 41.12, 41.35]
+    lons = [1.55, 1.90, 2.25, 2.60, 2.95]
+    coords = [(lat, lon) for lat in lats for lon in lons]
     grid_points = []
     for idx, (lat, lon) in enumerate(coords):
         grid_points.append(
@@ -257,7 +260,7 @@ def test_merge_crew_outputs_keeps_tool_facts_and_applies_descriptions(tmp_path: 
     assert (
         by_id["WX1"].description == "Severe convective storm cell southwest of A; avoid by 20 NM."
     )
-    assert len(output.wind) == 24
+    assert len(output.wind) == 20 * 2 * 3
     assert output.coverage_gaps == []
 
 
@@ -272,7 +275,7 @@ def test_flow_deterministic_fallback_reads_optional_inputs_without_llm(
 
     constraints = read_output(output_dir / AIRSPACE_CONSTRAINTS_FILE, AirspaceConstraintsOutput)
     assert {z.zone_id for z in constraints.zones} == {"WX1", "R12", "APT-B"}
-    assert len(constraints.wind) == 24
+    assert len(constraints.wind) == 20 * 2 * 3
     assert constraints.coverage_gaps == []
 
 
@@ -303,5 +306,5 @@ def test_airspace_constraints_crew_live_on_two_scenarios(tmp_path: Path) -> None
     on_disk_2 = read_output(out_full / AIRSPACE_CONSTRAINTS_FILE, AirspaceConstraintsOutput)
     assert on_disk_2 == res_2
     assert {z.zone_id for z in res_2.zones} == {"WX1", "R12", "APT-B"}
-    assert len(res_2.wind) == 24
+    assert len(res_2.wind) == 20 * 2 * 3
     assert res_2.coverage_gaps == []
