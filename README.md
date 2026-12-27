@@ -106,7 +106,7 @@ Both routers are plain Python functions of the flow, not agents:
 - **Router 1** goes to Tactical Resolution if `02_surveillance.json` contains at least one conflict; otherwise straight to Reporting.
 - **Router 2** goes to Reporting when every manoeuvre is approved. Otherwise it sends **only the rejected conflicts** back to Tactical Resolution with the supervisor's feedback, at most twice (`MAX_RETRIES = 2`). A conflict still rejected after that is reported as *requires human controller*, together with the last manoeuvre and the reason it was rejected.
 
-**Worked example** (`sample_conflict`): AC1 and AC2 fly the same airway in opposite directions at FL300. The detector finds a head-on conflict at t = 112.5 s, Router 1 sends it to Tactical, the Executive Controller climbs AC2 to FL320, the Verification Officer finds no remaining conflict (2000 ft vertical), the supervisor approves, and the report reads *"AC2, climb to flight level 320, due traffic"*.
+**Worked example** (`sample_conflict`): AC1 and AC2 fly the same airway in opposite directions at FL300. The detector finds a head-on conflict at t = 112.5 s, Router 1 sends it to Tactical, the Executive Controller climbs AC1 to FL320, the Verification Officer finds no remaining conflict (2000 ft vertical), the supervisor approves, and the report reads *"AC1, climb to flight level 320, due traffic"*.
 
 ## Project status and roadmap
 
@@ -158,8 +158,10 @@ Every crew obtains its LLM through `get_llm()` (`src/atc_flow/llm.py`), so you c
 | `OPENAI_BASE_URL` | Endpoint URL for the department LLM (`https://ia.deim.urv.cat:4000/v1`) | empty |
 | `OPENAI_API_KEY` | API key for the department LLM (`ia.deim.urv.cat`) | empty |
 | `LLM_TEMPERATURE` | Sampling temperature passed to `crewai.LLM` | `0.2` |
+| `LLM_TIMEOUT_S` | Seconds to wait for one answer of the LLM before the call fails | `120` |
 | `ATC_SCENARIO` | Scenario folder used by `crewai run` | `data/scenarios/sample_conflict` |
 | `ATC_OUTPUT` | Folder for the intermediate files and the report | `output` |
+| `ATC_USE_LLM` | `true` runs the crews that are ready; otherwise each step runs its deterministic placeholder (no LLM, as in CI) | `false` |
 | `VPN_USER` | URV username for `scripts/vpn.sh` (never commit) | empty |
 
 **Switching between LLM backends**
@@ -201,6 +203,18 @@ ATC_SCENARIO=data/scenarios/sample_conflict_2 ATC_OUTPUT=output/c2 uv run kickof
 ```
 
 The intermediate files and `report.md` are written to `ATC_OUTPUT`.
+
+By default no LLM is called. To run the crews that are ready (now Tactical Resolution, [#46](../../issues/46)) with the LLM of `.env`:
+
+```bash
+ATC_USE_LLM=true uv run crewai run
+```
+
+If the LLM fails, the step uses its deterministic code and the report says so. The Tactical Resolution crew also runs on its own, on the files of an earlier run; it writes `03_tactical_resolution.json` next to them:
+
+```bash
+uv run python -c "from atc_flow.crews.tactical_resolution_crew import run_tactical_crew as run; run('output/02_surveillance.json')"
+```
 
 **Plot the flow**
 

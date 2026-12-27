@@ -513,6 +513,11 @@ class ConflictOptions(BaseModel):
         description="Simulated candidates, conflict-free and smallest deviation first"
     )
     note: str = Field("", description="Why there is no option, or no conflict-free option")
+    feedback: list[str] = Field(
+        default_factory=list,
+        description="On a retry: each rejected manoeuvre with the supervisor's reason and "
+        "suggestion, oldest first",
+    )
 
 
 class ResolutionOptions(BaseModel):
@@ -581,9 +586,7 @@ class Manoeuvre(ManoeuvreChange):
     Executive Controller (:meth:`from_choice`)."""
 
     conflict_id: str = Field(description="Conflict this manoeuvre solves")
-    option_id: str | None = Field(
-        None, description="Option of the tool it comes from; None for the flow placeholder"
-    )
+    option_id: str | None = Field(None, description="Option of the tool it comes from")
     rationale: str = Field(description="One sentence: why this manoeuvre")
 
     @classmethod

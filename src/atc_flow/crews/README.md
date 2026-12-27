@@ -22,9 +22,10 @@ crews/<crew_name>/
 
 \* Additional crews of our design; the other four are mandatory.
 
-**Status.** The crews are skeletons (#13): agents and tasks have short placeholder
-definitions, and the flow still uses deterministic steps. Each crew is completed in its own
-issue (#43-#48), which also replaces its placeholder in `main.py`.
+**Status.** Tactical Resolution is complete (#46) and runs with `ATC_USE_LLM=true`. The other
+crews are skeletons (#13): agents and tasks have short placeholder definitions, and the flow
+still uses deterministic steps. Each crew is completed in its own issue (#43-#48), which also
+replaces its placeholder in `main.py`.
 
 Rules agreed for all crews:
 
