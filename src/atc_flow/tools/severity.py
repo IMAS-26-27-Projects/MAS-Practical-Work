@@ -206,6 +206,17 @@ def detect_with_context(
     )
 
 
+def load_inputs(
+    output_dir: str | Path,
+) -> tuple[DataManagementOutput, AirspaceConstraintsOutput, nx.Graph]:
+    """01, 01b and the airspace graph of the scenario named in 01."""
+    folder = Path(output_dir)
+    data = read_output(folder / DATA_MANAGEMENT_FILE, DataManagementOutput)
+    constraints = read_output(folder / AIRSPACE_CONSTRAINTS_FILE, AirspaceConstraintsOutput)
+    graph = load_airspace_graph(Path(data.scenario_dir) / "airspace.graphml")
+    return data, constraints, graph
+
+
 def never_cache(_args: object = None, _result: object = None) -> bool:
     """``cache_function`` of the tools that read the intermediate files: on a retry the path is the
     same but the content is not, so CrewAI must not reuse an old result."""
@@ -236,9 +247,7 @@ class SeverityTool(BaseTool):
 
     def _run(self, output_dir: str, after_manoeuvres: bool = False) -> str:
         folder = Path(output_dir)
-        data = read_output(folder / DATA_MANAGEMENT_FILE, DataManagementOutput)
-        constraints = read_output(folder / AIRSPACE_CONSTRAINTS_FILE, AirspaceConstraintsOutput)
-        graph = load_airspace_graph(Path(data.scenario_dir) / "airspace.graphml")
+        data, constraints, graph = load_inputs(folder)
         plans = {p.aircraft_id: p for p in data.flight_plans}
         if after_manoeuvres:
             tactical = read_output(folder / TACTICAL_RESOLUTION_FILE, TacticalOutput)

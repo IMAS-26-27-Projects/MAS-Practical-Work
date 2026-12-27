@@ -204,13 +204,13 @@ ATC_SCENARIO=data/scenarios/sample_conflict_2 ATC_OUTPUT=output/c2 uv run kickof
 
 The intermediate files and `report.md` are written to `ATC_OUTPUT`.
 
-By default no LLM is called. To run the crews that are ready (now Tactical Resolution, [#46](../../issues/46)) with the LLM of `.env`:
+By default no LLM is called. To run the crews that are ready with the LLM of `.env`:
 
 ```bash
 ATC_USE_LLM=true uv run crewai run
 ```
 
-If the LLM fails, the step uses its deterministic code and the report says so. The Tactical Resolution crew also runs on its own, on the files of an earlier run; it writes `03_tactical_resolution.json` next to them:
+If the LLM fails, the step uses its deterministic code and the report says so. `02_surveillance.json` has `classified_by: "fallback"` and the error, and the report shows it. The Tactical Resolution crew also runs on its own, on the files of an earlier run; it writes `03_tactical_resolution.json` next to them:
 
 ```bash
 uv run python -c "from atc_flow.crews.tactical_resolution_crew import run_tactical_crew as run; run('output/02_surveillance.json')"

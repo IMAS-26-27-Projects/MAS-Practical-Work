@@ -13,9 +13,10 @@ Each step is a deterministic placeholder (marked ``TODO(crew)``) until its crew 
 (#43-#48) replaces it with the crew kickoff. A step whose crew is ready runs the crew only when
 ``ATC_USE_LLM=true``; otherwise it keeps the deterministic code, so the flow runs end to end
 without an LLM (CI), the routers decide on real data and ``crewai flow plot`` draws the whole
-design. Ready: Tactical Resolution (#46). If the LLM fails, the step uses the deterministic code
-and records it in ``state.fallbacks`` and in the report. Every step reads and writes its
-intermediate file in ``output/`` with the models of ``models.py``.
+design. Ready: Surveillance & Conflict (#45) and Tactical Resolution (#46). If the LLM fails, the
+step uses the deterministic code and says so in the report: Surveillance records it in ``02``,
+Tactical in ``state.fallbacks``. Every step reads and writes its intermediate file in
+``output/`` with the models of ``models.py``.
 
 Tactical Resolution reads only ``02`` on the first attempt and only ``04`` on a retry; both
 files are self-contained (#32). The iteration counter lives in the flow state, so no agent can
@@ -38,6 +39,7 @@ from pathlib import Path
 from crewai.flow import Flow, listen, or_, router, start
 from pydantic import BaseModel, Field
 
+from atc_flow.crews.surveillance_crew.surveillance_crew import run_surveillance
 from atc_flow.crews.tactical_resolution_crew import run_tactical_crew
 from atc_flow.llm import llm_enabled
 from atc_flow.models import (
@@ -156,18 +158,14 @@ class ATCFlow(Flow[ATCState]):
 
     @listen(airspace_constraints)
     def surveillance(self):
-        """TODO(crew): Surveillance & Conflict Crew - agents call ConflictDetectionTool and
-        SeverityTool; until then code calls the same functions.
+        """Surveillance & Conflict Crew (#45).
 
         Code adds to each conflict the context of 01 and 01b, so 02 is self-contained. The
         Conflict Analyst only returns type, severity and order by conflict id; code applies them.
+        Without ATC_USE_LLM (or with no conflicts) the code classification is used directly;
+        if the crew fails it is the fallback, recorded in 02.
         """
-        constraints, graph = self.state.constraints, self._graph()
-        found = detect_with_context(self.state.data, constraints, graph)
-        self.state.surveillance = found.with_classifications(
-            classify_conflicts(found, graph, constraints.zones)
-        )
-        write_output(self._path(SURVEILLANCE_FILE), self.state.surveillance)
+        self.state.surveillance = run_surveillance(self.state.output_dir, use_crew=llm_enabled())
 
     # `emit` declares the possible outcomes so that `crewai flow plot` can draw every branch.
     @router(surveillance, emit=[CONFLICTS, NO_CONFLICTS])
@@ -286,6 +284,10 @@ class ATCFlow(Flow[ATCState]):
             lines.append("- **No valid flight plan: there was nothing to check.**")
         else:
             lines.append(f"- Conflicts detected: {len(surveillance.conflicts)}")
+            classified = surveillance.classified_by
+            if surveillance.crew_error:
+                classified += f" (crew failed: {surveillance.crew_error})"
+            lines.append(f"- Conflicts classified by: {classified}")
         lines.append("")
         for conflict in surveillance.conflicts:
             c = conflict.aircraft_conflict
