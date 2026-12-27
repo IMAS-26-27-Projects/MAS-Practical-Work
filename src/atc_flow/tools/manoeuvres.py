@@ -8,10 +8,11 @@
 * :func:`best_manoeuvres` takes the best option of every conflict without an LLM: it is the step
   of the flow in CI and when the crew fails.
 
-Both take the file of conflicts that the flow gives to the crew: ``02`` on the first attempt and
-``04`` on a retry. They read ``01`` and ``01b`` from the same folder. On a retry the manoeuvres
-already approved are part of the current plans; they are read from ``04``, which keeps a copy of
-``03`` with the decision on each manoeuvre.
+Code gives both tools the file of conflicts of this attempt (``conflicts_file``): ``02`` on the
+first attempt and ``04`` on a retry. It is not an argument for the agent, which could ask for the
+wrong one or for a ``04`` left by an earlier run. They read ``01`` and ``01b`` from the same
+folder. On a retry the manoeuvres already approved are part of the current plans; they are read
+from ``04``, which keeps a copy of ``03`` with the decision on each manoeuvre.
 
 **Limits** (report, Table "Manoeuvres"), always from the plan of ``01``:
 
@@ -584,15 +585,8 @@ def tactical_output(conflicts_file: str | Path, manoeuvres: Sequence[Manoeuvre])
 
 # --------------------------------------------------------------------------- tools
 
-_CONFLICTS_FILE = Field(
-    ...,
-    description="Path of the conflicts to solve: 02_surveillance.json on the first attempt, "
-    "04_safety_validation.json on a retry",
-)
-
 
 class ManoeuvreSimulatorInput(BaseModel):
-    conflicts_file: str = _CONFLICTS_FILE
     conflict_id: str = Field(..., description="Conflict to solve, e.g. AC1-AC2@112.5")
     aircraft_id: str = Field(..., description="Aircraft to move; it must be movable")
     type: ManoeuvreType = Field(
@@ -629,12 +623,14 @@ class ManoeuvreSimulatorTool(BaseTool):
     )
     args_schema: type[BaseModel] = ManoeuvreSimulatorInput
     cache_function: Callable[..., bool] = never_cache
+    conflicts_file: str = ""
+    """``02`` or ``04``, set by code."""
 
-    def _run(self, conflicts_file: str, conflict_id: str, **manoeuvre) -> str:
+    def _run(self, conflict_id: str, **manoeuvre) -> str:
         # Agents often send "" or [] for a parameter they do not use.
         manoeuvre = {k: v for k, v in manoeuvre.items() if v not in ("", [])}
         try:
-            situation = load_situation(conflicts_file)
+            situation = load_situation(self.conflicts_file)
             conflict = situation.conflict(conflict_id)
             change = apply_manoeuvre(situation, conflict, **manoeuvre)
         except ManoeuvreError as error:
@@ -650,7 +646,7 @@ class ManoeuvreRejected(BaseModel):
 
 
 class ResolutionOptionsInput(BaseModel):
-    conflicts_file: str = _CONFLICTS_FILE
+    """No arguments."""
 
 
 class ResolutionOptionsTool(BaseTool):
@@ -660,12 +656,15 @@ class ResolutionOptionsTool(BaseTool):
         "conflict detector. Returns JSON with the best options of each type per conflict, best "
         "first (conflict-free, then the smallest change), each with its option_id, and the "
         "independent clusters of conflicts. Aircraft that may not be moved and manoeuvres "
-        "already rejected are never listed; the supervisor's feedback on them is."
+        "already rejected are never listed; the supervisor's feedback on them is. It takes no "
+        "arguments and always returns the same list: call it once."
     )
     args_schema: type[BaseModel] = ResolutionOptionsInput
     cache_function: Callable[..., bool] = never_cache
+    conflicts_file: str = ""
+    """``02`` or ``04``, set by code."""
 
-    def _run(self, conflicts_file: str) -> str:
-        options = resolution_options(load_situation(conflicts_file), OPTIONS_PER_TYPE)
+    def _run(self) -> str:
+        options = resolution_options(load_situation(self.conflicts_file), OPTIONS_PER_TYPE)
         # Not indented: the list is long and the agent has to read all of it.
         return options.model_dump_json(exclude_none=True)

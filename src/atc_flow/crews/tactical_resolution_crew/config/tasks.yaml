@@ -1,18 +1,19 @@
-# Tactical Resolution crew (issue #46). {conflicts_file} is 02_surveillance.json on the first
-# attempt and 04_safety_validation.json on a retry. The agents only write option ids and short
-# texts; code copies every value from the tool. Guardrails check both answers.
+# Tactical Resolution crew (issue #46). Code gives the tools the file of this attempt (02, or 04
+# on a retry). The agents only write option ids and short texts; code copies every value from the
+# tool. Guardrails check both answers.
 
 build_options_brief:
   description: >
-    Call the resolution_options tool once with conflicts_file "{conflicts_file}". It returns the
-    conflicts to solve. Each one has its simulated options, best first, a note, and on a retry the
-    feedback of the supervisor on the manoeuvres already rejected.
+    Call the resolution_options tool once, without arguments. It returns the conflicts to solve.
+    Each one has its simulated options, best first, a note, and on a retry the feedback of the
+    supervisor on the manoeuvres already rejected.
     For every conflict, shortlist two to four options from its own list, best first. Include
     different aircraft or types when the list has them, and only options with conflict_free true
     if there are any. If conflicts share an aircraft, shortlist at least one manoeuvre that is in
-    the lists of all of them. In the notes, say if an option leaves conflicts. Summarise the supervisor feedback if there is some.
-    Use the manoeuvre_simulator tool only if the feedback suggests a manoeuvre that is not in the
-    list. If a conflict has no options, leave its shortlist empty and copy the note.
+    the lists of all of them. In the notes, say if an option leaves conflicts. Summarise
+    the supervisor feedback if there is some.
+    Use the manoeuvre_simulator tool only on a retry, if the feedback suggests a manoeuvre that is
+    not in the list. If a conflict has no options, leave its shortlist empty and copy the note.
     Copy every conflict_id and option_id exactly as the tool writes them.
   expected_output: >
     One entry per conflict: conflict_id, shortlisted_option_ids (best first), feedback (only on a

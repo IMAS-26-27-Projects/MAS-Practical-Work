@@ -236,9 +236,11 @@ def scripted(monkeypatch):
     return use
 
 
-def call_options_tool(path: Path) -> str:
-    arguments = json.dumps({"conflicts_file": str(path)})
-    return f"Thought: I need the options\nAction: resolution_options\nAction Input: {arguments}"
+def call_options_tool(**arguments) -> str:
+    return (
+        "Thought: I need the options\nAction: resolution_options\n"
+        f"Action Input: {json.dumps(arguments)}"
+    )
 
 
 def final(answer) -> str:
@@ -264,7 +266,7 @@ def test_the_crew_corrects_a_wrong_answer_and_writes_03(two_conflicts, tmp_path,
     (folder / TACTICAL_RESOLUTION_FILE).unlink()
     source = folder / SURVEILLANCE_FILE
     llm = scripted(
-        call_options_tool(source),
+        call_options_tool(),
         final(brief((FIRST, ["AC2-FL320"]), (SECOND, ["AC2-FL320"]))),
         final(choose((FIRST, "AC2-FL320"), (SECOND, "AC2-FL999"))),
         final(choose((SECOND, "AC2-FL320"), (FIRST, "AC2-FL320"))),
@@ -291,6 +293,22 @@ def test_the_crew_checks_the_choice_against_the_brief(two_conflicts, tmp_path, s
     assert {m.aircraft_id for m in output.manoeuvres} == {"AC2"}
 
 
+def test_the_agent_cannot_choose_the_file_of_the_tools(retry_file, scripted):
+    """The model once opened 04 on a first attempt; an old one could have been there."""
+    source = retry_file.parent / SURVEILLANCE_FILE
+    for tool in TacticalResolutionCrew(conflicts_file=source).crew().agents[0].tools:
+        assert tool.conflicts_file == str(source)
+        assert "conflicts_file" not in tool.args_schema.model_fields
+    llm = scripted(
+        call_options_tool(conflicts_file=str(retry_file)),
+        final(brief((FIRST, ["AC1-FL320"]), (SECOND, ["AC1-FL320"]))),
+        final(choose((FIRST, "AC1-FL320"), (SECOND, "AC1-FL320"))),
+    )
+    run_tactical_crew(source)
+    assert f"{SECOND}/AC1-FL320" in llm.prompts[1]  # the options of 02
+    assert "too close to the storm" not in llm.prompts[1]  # not the feedback of 04
+
+
 def test_the_crew_raises_when_the_retries_are_used_up(two_conflicts, tmp_path, scripted):
     folder = shutil.copytree(two_conflicts, tmp_path / "out")
     (folder / TACTICAL_RESOLUTION_FILE).unlink()
@@ -304,7 +322,7 @@ def test_the_crew_raises_when_the_retries_are_used_up(two_conflicts, tmp_path, s
 
 
 def test_the_tool_gives_the_feedback_of_the_supervisor(retry_file):
-    (entry,) = json.loads(ResolutionOptionsTool().run(conflicts_file=str(retry_file)))["conflicts"]
+    (entry,) = json.loads(ResolutionOptionsTool(conflicts_file=str(retry_file)).run())["conflicts"]
     assert entry["conflict_id"] == FIRST
     assert entry["feedback"] == [
         f"{FIRST}/AC1-FL320 was rejected: too close to the storm (suggestion: descend)"
@@ -341,7 +359,7 @@ def test_the_flow_uses_the_crew_on_every_attempt(tmp_path, monkeypatch, scripted
     llm = scripted(
         final(brief((FIRST, ["AC2-FL320"]))),
         final(choose((FIRST, "AC2-FL320"))),
-        call_options_tool(tmp_path / SAFETY_VALIDATION_FILE),
+        call_options_tool(),
         final(brief((FIRST, ["AC2-FL280"]))),
         final(choose((FIRST, "AC2-FL280"))),
     )

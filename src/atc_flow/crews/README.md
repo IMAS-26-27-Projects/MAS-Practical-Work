@@ -22,18 +22,18 @@ crews/<crew_name>/
 
 \* Additional crews of our design; the other four are mandatory.
 
-**Status.** Tactical Resolution is complete (#46) and runs with `ATC_USE_LLM=true`. The other
-crews are skeletons (#13): agents and tasks have short placeholder definitions, and the flow
-still uses deterministic steps. Each crew is completed in its own issue (#43-#48), which also
-replaces its placeholder in `main.py`.
+**Status.** Surveillance & Conflict (#45) and Tactical Resolution (#46) are complete and run with
+`ATC_USE_LLM=true`. The other crews are skeletons (#13): agents and tasks have short placeholder
+definitions, and the flow still uses deterministic steps. Each crew is completed in its own issue
+(#43-#48), which also replaces its placeholder in `main.py`.
 
 Rules agreed for all crews:
 
 - Each crew writes its result to an intermediate file in `output/` and reads its input
   from the previous crew's file, so it can be run and tested on its own.
 - The only `{placeholders}` allowed in the YAML are the kickoff inputs that the flow passes:
-  `{scenario_dir}`, `{output_dir}` and, for Tactical Resolution, `{conflicts_file}` (checked by
-  `tests/test_crews.py`).
+  `{scenario_dir}` and `{output_dir}` (checked by `tests/test_crews.py`). Tactical Resolution
+  needs none: code gives its tools the file to read, so the agent cannot choose the wrong one.
 - Tactical Resolution reads only `02` (first attempt) or `04` (retry). Both are
   self-contained: code copies into them the context of each conflict, so the agents never read
   the raw files. Agents output only their decisions; code merges them with the tool results.

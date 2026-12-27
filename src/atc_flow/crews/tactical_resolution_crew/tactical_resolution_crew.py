@@ -247,7 +247,8 @@ def make_guardrail(
 class TacticalResolutionCrew:
     """Propose one manoeuvre for each conflict.
 
-    ``options`` (every option of this attempt) turns on the guardrails.
+    ``options`` (every option of this attempt) turns on the guardrails. ``conflicts_file`` is the
+    file that the tools read: ``02`` on the first attempt, ``04`` on a retry.
     """
 
     agents: list[BaseAgent]
@@ -256,8 +257,11 @@ class TacticalResolutionCrew:
     agents_config = "config/agents.yaml"
     tasks_config = "config/tasks.yaml"
 
-    def __init__(self, options: ResolutionOptions | None = None) -> None:
+    def __init__(
+        self, options: ResolutionOptions | None = None, conflicts_file: str | Path = ""
+    ) -> None:
         self.options = options
+        self.conflicts_file = str(conflicts_file)
 
     def _guardrail(self, model, check):
         return make_guardrail(model, check, self.options) if self.options else None
@@ -271,7 +275,10 @@ class TacticalResolutionCrew:
     def resolution_options_analyst(self) -> Agent:
         return Agent(
             config=self.agents_config["resolution_options_analyst"],  # type: ignore[index]
-            tools=[ResolutionOptionsTool(), ManoeuvreSimulatorTool()],
+            tools=[
+                ResolutionOptionsTool(conflicts_file=self.conflicts_file),
+                ManoeuvreSimulatorTool(conflicts_file=self.conflicts_file),
+            ],
             llm=get_llm(),
         )
 
@@ -320,7 +327,7 @@ def run_tactical_crew(conflicts_file: str | Path) -> TacticalOutput:
     options = resolution_options(load_situation(path))
     manoeuvres: list[Manoeuvre] = []
     if any(entry.options for entry in options.conflicts):
-        result = TacticalResolutionCrew(options).crew().kickoff({"conflicts_file": str(path)})
+        result = TacticalResolutionCrew(options, path).crew().kickoff()
         brief = _parse(result.tasks_output[0].raw, OptionsBrief)
         choices = _parse(result.raw, ManoeuvreChoices)
         if problems := check_choices(choices, options, brief):
