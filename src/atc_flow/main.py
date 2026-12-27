@@ -26,6 +26,7 @@ Run:
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 from collections.abc import Mapping
@@ -63,6 +64,8 @@ from atc_flow.tools.data_management import prepare_scenario
 from atc_flow.tools.severity import classify_conflicts, detect_with_context
 
 DEFAULT_SCENARIO = "data/scenarios/sample_conflict"
+
+logger = logging.getLogger(__name__)
 
 
 def _use_llm() -> bool:
@@ -104,6 +107,10 @@ class ATCState(BaseModel):
     routes: list[str] = Field(default_factory=list, description="Labels returned by the routers")
     flagged_conflicts: list[str] = Field(
         default_factory=list, description="Conflicts that require a human controller"
+    )
+    fallback_steps: list[str] = Field(
+        default_factory=list,
+        description="Crew steps that fell back to deterministic tools after an LLM error",
     )
 
 
@@ -192,16 +199,25 @@ class ATCFlow(Flow[ATCState]):
     def airspace_constraints(self):
         """Airspace Constraints Crew - wind and constraint zones.
 
-        Runs ``AirspaceConstraintsCrew`` when ``ATC_USE_LLM=true``; otherwise runs the
-        deterministic tools directly (``build_airspace_constraints``) so CI needs no LLM.
+        Runs ``AirspaceConstraintsCrew`` when ``ATC_USE_LLM=true``; if the LLM call or
+        guardrail fails, logs a warning, records ``"airspace_constraints"`` in
+        ``state.fallback_steps``, and falls back to ``build_airspace_constraints`` so the
+        flow still completes and ``#49`` does not count the run as an LLM result.
         """
         if _use_llm():
-            self.state.constraints = run_airspace_constraints_crew(
-                self.state.scenario_dir, self.state.output_dir
-            )
-        else:
-            self.state.constraints = build_airspace_constraints(self.state.scenario_dir)
-            write_output(self._path(AIRSPACE_CONSTRAINTS_FILE), self.state.constraints)
+            try:
+                self.state.constraints = run_airspace_constraints_crew(
+                    self.state.scenario_dir, self.state.output_dir
+                )
+                return
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "AirspaceConstraintsCrew failed (%s); falling back to deterministic tools.",
+                    exc,
+                )
+                self.state.fallback_steps.append("airspace_constraints")
+        self.state.constraints = build_airspace_constraints(self.state.scenario_dir)
+        write_output(self._path(AIRSPACE_CONSTRAINTS_FILE), self.state.constraints)
 
     @listen(airspace_constraints)
     def surveillance(self):

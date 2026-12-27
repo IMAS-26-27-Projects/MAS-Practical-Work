@@ -185,8 +185,9 @@ def test_crew_wires_tools_async_context_and_output_pydantic() -> None:
     load_restrictions, collect_weather, analyse_hazards = crew.tasks
     assert load_restrictions.async_execution is True
     assert load_restrictions.output_pydantic is AirspaceRestrictionsResult
-    assert collect_weather.async_execution is False
+    assert collect_weather.async_execution is True
     assert collect_weather.output_pydantic is WeatherCoverageReport
+    assert analyse_hazards.async_execution is False
     assert analyse_hazards.context == [collect_weather]
     assert analyse_hazards.output_pydantic is WeatherHazardReview
 
@@ -205,6 +206,23 @@ def test_guardrail_coverage_accepts_matching_and_rejects_invented(tmp_path: Path
     ok, msg = validate_coverage_output(SimpleNamespace(pydantic=fake), str(scenario))
     assert ok is False
     assert "grid_point_count" in msg
+
+    # Wrong gap count is rejected, while rephrased gap wording with the same count is accepted.
+    invented_gap = expected.model_copy(update={"coverage_gaps": ["invented gap"]})
+    ok, msg = validate_coverage_output(SimpleNamespace(pydantic=invented_gap), str(scenario))
+    assert ok is False
+    assert "coverage_gaps" in msg
+
+    weather_path = scenario / WEATHER_FILE
+    weather = json.loads(weather_path.read_text(encoding="utf-8"))
+    for gp in weather["grid_points"]:
+        gp["hourly"][0]["cape_j_kg"] = None
+    weather_path.write_text(json.dumps(weather), encoding="utf-8")
+    expected_with_gap = check_weather_snapshot(scenario)
+    assert len(expected_with_gap.coverage_gaps) == 1
+    rephrased = expected_with_gap.model_copy(update={"coverage_gaps": ["CAPE missing in hour 0"]})
+    ok, _ = validate_coverage_output(SimpleNamespace(pydantic=rephrased), str(scenario))
+    assert ok is True
 
 
 def test_guardrail_hazard_review_accepts_matching_and_rejects_invented_ids(tmp_path: Path) -> None:
@@ -262,6 +280,52 @@ def test_merge_crew_outputs_keeps_tool_facts_and_applies_descriptions(tmp_path: 
     )
     assert len(output.wind) == 20 * 2 * 3
     assert output.coverage_gaps == []
+
+
+def test_merge_crew_outputs_rejects_duplicate_zone_ids(tmp_path: Path) -> None:
+    scenario = _make_scenario_with_optionals(tmp_path)
+    (scenario / RESTRICTED_ZONES_FILE).write_text(
+        json.dumps(
+            [
+                {
+                    "zone_id": "WX1",  # clashes with weather storm WX1
+                    "type": "restricted",
+                    "geometry": {
+                        "kind": "circle",
+                        "center": {"latitude": 41.0, "longitude": 2.25},
+                        "radius_nm": 5.0,
+                    },
+                    "lower_fl": 280,
+                    "upper_fl": 340,
+                    "time_windows": [{"start_s": 0, "end_s": 600}],
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Repeated zone_id"):
+        merge_crew_outputs(scenario)
+
+
+def test_flow_falls_back_and_records_step_when_llm_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("ATC_USE_LLM", "true")
+    monkeypatch.setattr(
+        "atc_flow.main.run_airspace_constraints_crew",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("LLM server down")),
+    )
+    scenario = _make_scenario_with_optionals(tmp_path)
+    output_dir = tmp_path / "output"
+
+    flow = ATCFlow()
+    with caplog.at_level("WARNING"):
+        flow.kickoff(inputs={"scenario_dir": str(scenario), "output_dir": str(output_dir)})
+
+    assert "airspace_constraints" in flow.state.fallback_steps
+    assert any("falling back to deterministic tools" in rec.message for rec in caplog.records)
+    constraints = read_output(output_dir / AIRSPACE_CONSTRAINTS_FILE, AirspaceConstraintsOutput)
+    assert {z.zone_id for z in constraints.zones} == {"WX1", "R12", "APT-B"}
 
 
 def test_flow_deterministic_fallback_reads_optional_inputs_without_llm(

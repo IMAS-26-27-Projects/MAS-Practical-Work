@@ -5,9 +5,10 @@ Turns the optional scenario inputs (``weather.json``, ``restricted_zones.json`` 
 (:class:`AirspaceConstraintsOutput`).
 
 Design rules enforced here:
-- **Parallel execution**: the Airspace Manager task (``load_airspace_restrictions``) runs
-  with ``async_execution=True`` in parallel with the weather tasks (``collect_weather`` ->
-  ``analyse_weather_hazards``); Python code merges the results into ``01b``.
+- **Parallel execution**: both ``load_airspace_restrictions`` (Airspace Manager) and
+  ``collect_weather`` (Weather Data Collector) run with ``async_execution=True`` concurrently,
+  followed by ``analyse_weather_hazards`` (Weather Hazard Analyst, ``context=[collect_weather]``).
+  Python code merges the results into ``01b``.
 - **Numbers come from tools, decisions/descriptions come from agents**: guardrails verify
   every structured output against the deterministic tool output so no agent can invent or
   alter coordinates, flight levels, wind speeds, time windows or zone ids.
@@ -42,6 +43,7 @@ from atc_flow.tools.airspace_constraints import (
     WeatherHazardTool,
     WeatherSnapshotTool,
     analyse_weather_hazards,
+    build_airspace_constraints,
     build_airspace_restriction_zones,
     check_weather_snapshot,
 )
@@ -109,10 +111,11 @@ def validate_coverage_output(
                 False,
                 f"pressure_levels_hpa must match tool output {expected.pressure_levels_hpa}.",
             )
-        if model.coverage_gaps != expected.coverage_gaps:
+        if len(model.coverage_gaps) != len(expected.coverage_gaps):
             return (
                 False,
-                f"coverage_gaps must match tool output {expected.coverage_gaps}.",
+                f"coverage_gaps must contain {len(expected.coverage_gaps)} item(s) "
+                f"(matches weather_snapshot tool), got {len(model.coverage_gaps)}.",
             )
     return (True, model.model_dump_json())
 
@@ -233,6 +236,7 @@ class AirspaceConstraintsCrew:
     def collect_weather(self) -> Task:
         return Task(
             config=self.tasks_config["collect_weather"],  # type: ignore[index]
+            async_execution=True,
             output_pydantic=WeatherCoverageReport,
             guardrail=lambda result: validate_coverage_output(result, self._scenario_dir),
         )
@@ -262,26 +266,24 @@ def merge_crew_outputs(
 ) -> AirspaceConstraintsOutput:
     """Merge deterministic tool facts with optional WHA descriptions into ``01b``.
 
-    All numeric fields (wind samples, geometries, flight-level bands, time windows,
-    coverage gaps) always come from the deterministic tools; only concise zone descriptions
-    from ``hazard_review`` are applied on top.
+    Starts from :func:`build_airspace_constraints` (which also enforces unique ``zone_id``
+    values across weather, airspace and airport zones), then applies concise weather zone
+    descriptions from ``hazard_review`` without altering any numbers.
     """
-    coverage = check_weather_snapshot(scenario_dir)
-    hazards = analyse_weather_hazards(scenario_dir)
-    restrictions = build_airspace_restriction_zones(scenario_dir)
-
+    base = build_airspace_constraints(scenario_dir)
     descriptions = hazard_review.descriptions if hazard_review is not None else {}
-    weather_zones = [
+    if not descriptions:
+        return base
+
+    zones = [
         zone.model_copy(update={"description": descriptions[zone.zone_id].strip()})
-        if zone.zone_id in descriptions and descriptions[zone.zone_id].strip()
+        if zone.source == "weather"
+        and zone.zone_id in descriptions
+        and descriptions[zone.zone_id].strip()
         else zone
-        for zone in hazards.zones
+        for zone in base.zones
     ]
-    return AirspaceConstraintsOutput(
-        wind=hazards.wind,
-        zones=[*weather_zones, *restrictions],
-        coverage_gaps=coverage.coverage_gaps,
-    )
+    return base.model_copy(update={"zones": zones})
 
 
 def run_airspace_constraints_crew(
