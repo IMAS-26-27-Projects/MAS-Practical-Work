@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 DEFAULT_MODEL = "ollama/qwen3.5:4b"
 DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434"
 DEFAULT_TEMPERATURE = 0.2
+TRUE_VALUES = {"1", "true", "yes", "on"}
 
 # Load .env once on import without overriding variables already present in the environment.
 load_dotenv(override=False)
@@ -105,3 +106,9 @@ def get_llm(
         kwargs["api_key"] = resolved_api_key
 
     return LLM(**kwargs)
+
+
+def llm_enabled() -> bool:
+    """``ATC_USE_LLM=true`` makes the flow run the crews that are ready. Off by default, so
+    the flow and CI run without an LLM."""
+    return os.getenv("ATC_USE_LLM", "").strip().lower() in TRUE_VALUES
