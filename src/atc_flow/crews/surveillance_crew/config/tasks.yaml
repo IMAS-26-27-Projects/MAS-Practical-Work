@@ -3,14 +3,16 @@
 
 detect_conflicts:
   description: >
-    Run the conflict detection tool once, with scenario_dir "{scenario_dir}" and
-    constraints_file "{output_dir}/01b_airspace_constraints.json".
-    List every conflict it returns: the two aircraft (or the aircraft and the zone), the time
-    and the route segment, copied from the tool output. List the invalid flight plans too, if
-    there are any. Do not add conflicts the tool did not report and do not compute any value.
+    Run the conflict detection tool once, with output_dir "{output_dir}". It checks the
+    validated flight plans of 01 and the zones of 01b.
+    List every conflict it returns with its conflict_id: the two aircraft (or the aircraft and
+    the zone), the time and the route segment, copied from the tool output. One conflict can
+    cover several route segments; the conflict_id is what the analyst uses. List the plans
+    rejected by Data Management too, if there are any. Do not add conflicts the tool did not
+    report and do not compute any value.
   expected_output: >
-    One line per conflict and one line per invalid flight plan, with the values exactly as the
-    tool returned them, or "No conflicts" if there are none.
+    One line per conflict_id and one line per rejected flight plan, with the values exactly as
+    the tool returned them, or "No conflicts" if there are none.
   agent: radar_controller
 
 prioritise_conflicts:
@@ -20,8 +22,9 @@ prioritise_conflicts:
     the time to the conflict, the priority flights and the nearby zones.
     For each conflict: keep the conflict_type given by the tool, because it comes from the
     geometry and cannot change; choose the severity (low, medium, high or critical), keeping
-    the tool's unless the time left, the closest distance or a priority flight justify another
-    one. Then order the conflicts, most urgent first.
+    the tool's unless the time left, the closest distance or a priority flight justify moving
+    it one level up or down. Then order the conflicts by severity, critical first; between
+    conflicts of the same severity, put the most urgent first.
     Write every conflict_id exactly as the tool does, once each, and write no other number.
   expected_output: >
     One entry per conflict_id with its conflict_type and severity, most urgent first.

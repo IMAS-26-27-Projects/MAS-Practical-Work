@@ -36,7 +36,7 @@ from pathlib import Path
 from crewai.flow import Flow, listen, or_, router, start
 from pydantic import BaseModel, Field
 
-from atc_flow.crews.surveillance_crew.surveillance_crew import classify_with_crew
+from atc_flow.crews.surveillance_crew.surveillance_crew import run_surveillance
 from atc_flow.llm import llm_enabled
 from atc_flow.models import (
     AIRSPACE_CONSTRAINTS_FILE,
@@ -200,15 +200,10 @@ class ATCFlow(Flow[ATCState]):
 
         Code adds to each conflict the context of 01 and 01b, so 02 is self-contained. The
         Conflict Analyst only returns type, severity and order by conflict id; code applies them.
-        Without ATC_USE_LLM (or with no conflicts) the code classification is used directly.
+        Without ATC_USE_LLM (or with no conflicts) the code classification is used directly;
+        if the crew fails it is the fallback, recorded in 02.
         """
-        constraints, graph = self.state.constraints, self._graph()
-        found = detect_with_context(self.state.data, constraints, graph)
-        labels = classify_conflicts(found, graph, constraints.zones)
-        if llm_enabled() and found.has_conflicts:
-            labels = classify_with_crew(labels, self.state.scenario_dir, self.state.output_dir)
-        self.state.surveillance = found.with_classifications(labels)
-        write_output(self._path(SURVEILLANCE_FILE), self.state.surveillance)
+        self.state.surveillance = run_surveillance(self.state.output_dir, use_crew=llm_enabled())
 
     # `emit` declares the possible outcomes so that `crewai flow plot` can draw every branch.
     @router(surveillance, emit=[CONFLICTS, NO_CONFLICTS])
@@ -327,6 +322,10 @@ class ATCFlow(Flow[ATCState]):
             lines.append("- **No valid flight plan: there was nothing to check.**")
         else:
             lines.append(f"- Conflicts detected: {len(surveillance.conflicts)}")
+            classified = surveillance.classified_by
+            if surveillance.crew_error:
+                classified += f" (crew failed: {surveillance.crew_error})"
+            lines.append(f"- Conflicts classified by: {classified}")
         lines.append("")
         for conflict in surveillance.conflicts:
             c = conflict.aircraft_conflict

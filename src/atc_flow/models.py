@@ -397,6 +397,12 @@ class SurveillanceOutput(BaseModel):
     )
     lateral_threshold_nm: float = Field(description="Lateral separation minimum used (NM)")
     vertical_threshold_ft: float = Field(description="Vertical separation minimum used (ft)")
+    classified_by: Literal["code", "crew", "fallback"] = Field(
+        "code",
+        description="Who set type, severity and order: code, crew, or fallback (code "
+        "because the crew failed)",
+    )
+    crew_error: str | None = Field(None, description="Error of the crew, if fallback")
 
     @property
     def has_conflicts(self) -> bool:

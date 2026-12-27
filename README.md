@@ -209,6 +209,8 @@ By default no LLM is called. To run the crews that are ready (now Surveillance &
 ATC_USE_LLM=true uv run crewai run
 ```
 
+If a crew fails (LLM unreachable, answer rejected after the retries) the step keeps the deterministic result and says so: `02_surveillance.json` has `classified_by: "fallback"` and the error, and the report shows it.
+
 **Plot the flow**
 
 ```bash
