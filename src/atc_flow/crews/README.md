@@ -37,6 +37,10 @@ Rules agreed for all crews:
 - Tactical Resolution reads only `02` (first attempt) or `04` (retry). Both are
   self-contained: code copies into them the context of each conflict, so the agents never read
   the raw files. Agents output only their decisions; code merges them with the tool results.
+- Safety Validation (#47): if two conflicts are solved with the same flight plan of the same
+  aircraft, the ATC Supervisor must approve both or reject both. Otherwise the approved one fixes
+  the plan of that aircraft and the rejected conflict may have no option left on the retry. A
+  guardrail on the reviews should check it.
 - Structured outputs use Pydantic models (`output_pydantic`). Reuse the models in
   `models.py` (#30) and `tools/conflict_detection.py`.
 - Agents never compute separations by themselves: they call `ConflictDetectionTool`.

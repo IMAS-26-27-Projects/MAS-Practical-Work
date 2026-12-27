@@ -11,8 +11,10 @@ short texts: code builds each manoeuvre from the tool result (``Manoeuvre.from_c
 approved manoeuvres.
 
 The guardrails send an answer back if a conflict is missing, unknown or repeated, if an option
-does not exist for its conflict, or if an aircraft would get two flight plans. They do not judge
-whether the manoeuvres are safe: that is the job of Safety Validation.
+does not exist for its conflict, or if an aircraft would get two flight plans. EC may only choose
+options shortlisted by ROA, and not one that leaves conflicts when the shortlists allow a better
+answer. The guardrails do not check the chosen manoeuvres together: that is the job of Safety
+Validation.
 """
 
 from __future__ import annotations
@@ -30,8 +32,10 @@ from pydantic import BaseModel, ValidationError
 from atc_flow.llm import get_llm
 from atc_flow.models import (
     TACTICAL_RESOLUTION_FILE,
+    FlightPlan,
     Manoeuvre,
     ManoeuvreChoices,
+    ManoeuvreOption,
     OptionsBrief,
     ResolutionOptions,
     TacticalOutput,
@@ -91,11 +95,99 @@ def check_brief(brief: OptionsBrief, options: ResolutionOptions) -> list[str]:
             problems.append(f"{entry.conflict_id} has options but none is shortlisted")
         for option_id in entry.shortlisted_option_ids:
             problems += _check_option(entry.conflict_id, option_id, options)
+    if problems:
+        return problems
+    shortlists = _shortlists(brief, options)
+    for entry in options.conflicts:
+        free = [o.option_id for o in entry.options if o.conflict_free]
+        shortlist = shortlists.get(entry.conflict_id, [])
+        if free and not any(o.conflict_free for o in shortlist):
+            problems.append(
+                f"every option shortlisted for {entry.conflict_id} leaves conflicts. Include one "
+                f"that leaves none, for example: {', '.join(free[:IDS_IN_MESSAGE])}"
+            )
+    if not problems and _fewest_not_free(shortlists) is None:
+        problems.append(
+            "with these shortlists an aircraft would always get two flight plans. For conflicts "
+            "that share an aircraft, shortlist the same manoeuvre in all of them"
+        )
     return problems
 
 
-def check_choices(choices: ManoeuvreChoices, options: ResolutionOptions) -> list[str]:
-    """What is wrong with the choices of EC. Empty list = valid."""
+def _shortlists(
+    brief: OptionsBrief, options: ResolutionOptions
+) -> dict[str, list[ManoeuvreOption]]:
+    """The options shortlisted for each conflict that has any, with the values of the tool."""
+    return {
+        entry.conflict_id: [
+            options.option(entry.conflict_id, option_id)
+            for option_id in entry.shortlisted_option_ids
+        ]
+        for entry in brief.conflicts
+        if entry.shortlisted_option_ids
+    }
+
+
+def _fewest_not_free(shortlists: dict[str, list[ManoeuvreOption]]) -> int | None:
+    """Fewest options that leave conflicts in an answer with one option per conflict and one
+    flight plan per aircraft. None if no answer can give each aircraft a single plan."""
+    pending = [sorted(s, key=lambda o: not o.conflict_free) for s in shortlists.values()]
+    lowest = sum(not any(o.conflict_free for o in s) for s in pending)  # cannot be better
+    best: int | None = None
+
+    def search(position: int, plans: dict[str, FlightPlan], count: int) -> None:
+        nonlocal best
+        if best is not None and (best == lowest or count >= best):
+            return
+        if position == len(pending):
+            best = count
+            return
+        for option in pending[position]:
+            plan = option.modified_flight_plan
+            if plans.get(option.aircraft_id, plan) == plan:
+                search(
+                    position + 1,
+                    plans | {option.aircraft_id: plan},
+                    count + (not option.conflict_free),
+                )
+
+    search(0, {}, 0)
+    return best
+
+
+def _check_shortlisted(
+    choices: ManoeuvreChoices, options: ResolutionOptions, brief: OptionsBrief
+) -> list[str]:
+    """EC decides among the options of ROA, and takes conflict-free ones if it can."""
+    shortlists = _shortlists(brief, options)
+    problems, not_free = [], []
+    for choice in choices.choices:
+        shortlist = shortlists.get(choice.conflict_id, [])
+        ids = [o.option_id for o in shortlist]
+        if choice.option_id not in ids:
+            problems.append(
+                f"{choice.option_id} is not in the brief. Shortlisted for {choice.conflict_id}: "
+                f"{', '.join(ids) or 'none'}"
+            )
+            continue
+        free = [o.option_id for o in shortlist if o.conflict_free]
+        if choice.option_id not in free:
+            not_free.append((choice.option_id, free))
+    fewest = _fewest_not_free(shortlists)
+    if problems or fewest is None or len(not_free) <= fewest:
+        return problems
+    return [
+        f"{option_id} leaves conflicts. Shortlisted options that leave none: {', '.join(free)}"
+        for option_id, free in not_free
+        if free
+    ]
+
+
+def check_choices(
+    choices: ManoeuvreChoices, options: ResolutionOptions, brief: OptionsBrief | None = None
+) -> list[str]:
+    """What is wrong with the choices of EC. Empty list = valid. With the ``brief`` of ROA, the
+    choices must also come from its shortlists."""
     problems = _check_ids([c.conflict_id for c in choices.choices], options)
     for choice in choices.choices:
         problems += _check_option(choice.conflict_id, choice.option_id, options)
@@ -110,6 +202,8 @@ def check_choices(choices: ManoeuvreChoices, options: ResolutionOptions) -> list
                 f"{manoeuvre.option_id}. Use the same manoeuvre in both conflicts or move "
                 "another aircraft in one of them"
             )
+    if not problems and brief is not None:
+        problems = _check_shortlisted(choices, options, brief)
     return problems
 
 
@@ -168,6 +262,11 @@ class TacticalResolutionCrew:
     def _guardrail(self, model, check):
         return make_guardrail(model, check, self.options) if self.options else None
 
+    def _check_choices(self, choices: ManoeuvreChoices, options: ResolutionOptions) -> list[str]:
+        """Check of EC's answer against the brief that ROA wrote in this run."""
+        brief = _parse(self.build_options_brief().output.raw, OptionsBrief)
+        return check_choices(choices, options, brief)
+
     @agent
     def resolution_options_analyst(self) -> Agent:
         return Agent(
@@ -197,7 +296,7 @@ class TacticalResolutionCrew:
         return Task(
             config=self.tasks_config["choose_manoeuvres"],  # type: ignore[index]
             output_pydantic=ManoeuvreChoices,
-            guardrail=self._guardrail(ManoeuvreChoices, check_choices),
+            guardrail=self._guardrail(ManoeuvreChoices, self._check_choices),
             guardrail_max_retries=GUARDRAIL_RETRIES,
         )
 
@@ -222,8 +321,9 @@ def run_tactical_crew(conflicts_file: str | Path) -> TacticalOutput:
     manoeuvres: list[Manoeuvre] = []
     if any(entry.options for entry in options.conflicts):
         result = TacticalResolutionCrew(options).crew().kickoff({"conflicts_file": str(path)})
+        brief = _parse(result.tasks_output[0].raw, OptionsBrief)
         choices = _parse(result.raw, ManoeuvreChoices)
-        if problems := check_choices(choices, options):
+        if problems := check_choices(choices, options, brief):
             raise ValueError("Executive Controller answer rejected: " + "; ".join(problems))
         manoeuvres = build_manoeuvres(choices, options)
     output = tactical_output(path, manoeuvres)

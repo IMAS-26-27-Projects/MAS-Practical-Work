@@ -727,8 +727,23 @@ class ValidationDecision(SupervisorReview):
         return [*self.earlier_attempts, this]
 
 
+class UnsolvedConflict(BaseModel):
+    """A conflict of ``02`` that has no allowed manoeuvre (left), so only a human can solve it."""
+
+    conflict: ClassifiedConflict = Field(description="The conflict, copied from 02")
+    earlier_attempts: list[RejectedAttempt] = Field(
+        default_factory=list,
+        description="Manoeuvres rejected before the options ran out, oldest first",
+    )
+
+    @property
+    def conflict_id(self) -> str:
+        return self.conflict.conflict_id
+
+
 class SafetyValidationOutput(BaseModel):
-    """Content of ``04_safety_validation.json``: one decision per manoeuvre.
+    """Content of ``04_safety_validation.json``: one decision per manoeuvre, and the conflicts
+    that got no manoeuvre.
 
     Self-contained input of Tactical Resolution on a retry.
     """
@@ -736,6 +751,11 @@ class SafetyValidationOutput(BaseModel):
     iteration: int = Field(0, ge=0, description="Same iteration as the manoeuvres judged")
     decisions: list[ValidationDecision] = Field(
         default_factory=list, description="One decision per manoeuvre"
+    )
+    unsolved: list[UnsolvedConflict] = Field(
+        default_factory=list,
+        description="Conflicts without any allowed manoeuvre, with their rejected attempts. "
+        "They are not solved again on a retry",
     )
 
     @property

@@ -7,6 +7,9 @@ Reads ``01``, ``01b``, ``02`` and ``03_tactical_resolution.json``; writes
 (``SupervisorReviews``); code merges them with the detector result and the context of ``02`` so
 that ``04`` is self-contained for a retry (issue #32). Agents and tasks are placeholders; the
 flow still uses a deterministic step.
+
+TODO(#47): add a guardrail to the reviews. If two conflicts are solved with the same flight plan
+of the same aircraft, the supervisor must approve both or reject both (see ``crews/README.md``).
 """
 
 from crewai import Agent, Crew, Process, Task

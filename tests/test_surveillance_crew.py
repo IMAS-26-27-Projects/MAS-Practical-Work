@@ -289,6 +289,7 @@ def test_without_atc_use_llm_the_flow_does_not_call_the_crew(tmp_path, monkeypat
     assert surveillance.conflicts and surveillance.classified_by == "code"
 
 
+@pytest.mark.usefixtures("tactical_by_code")
 def test_with_atc_use_llm_02_has_the_crew_classification(tmp_path, monkeypatch):
     calls = []
 
@@ -315,6 +316,7 @@ def test_with_atc_use_llm_02_has_the_crew_classification(tmp_path, monkeypatch):
     assert surveillance.conflicts[0].aircraft_conflict.time_s == 112.5  # from the detector
 
 
+@pytest.mark.usefixtures("tactical_by_code")
 def test_the_flow_reaches_the_report_when_the_crew_fails(tmp_path, monkeypatch):
     def rejected(*args):
         raise ValueError("Analyst answer rejected: missing conflicts: AC1-AC2@337.5")
@@ -340,6 +342,7 @@ def test_no_conflicts_means_no_crew_call(tmp_path, monkeypatch):
 
 
 @pytest.mark.llm
+@pytest.mark.usefixtures("tactical_by_code")
 @pytest.mark.parametrize("scenario", ["sample_conflict", "sample_conflict_2"])
 def test_crew_with_the_real_llm(tmp_path, monkeypatch, scenario):
     monkeypatch.setenv("ATC_USE_LLM", "true")

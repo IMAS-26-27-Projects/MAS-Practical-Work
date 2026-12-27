@@ -154,6 +154,47 @@ def test_the_brief_needs_an_option_per_conflict(options):
     assert message == f"{SECOND} has options but none is shortlisted"
 
 
+def test_the_brief_needs_a_conflict_free_option_if_there_is_one(options):
+    """AC1 at FL310 is still too close to AC2 at FL300."""
+    (message,) = check_brief(brief((FIRST, ["AC1-FL310"]), (SECOND, ["AC1-FL320"])), options)
+    assert f"every option shortlisted for {FIRST} leaves conflicts" in message
+
+
+def test_the_brief_must_allow_one_plan_per_aircraft(options):
+    (message,) = check_brief(brief((FIRST, ["AC1-FL320"]), (SECOND, ["AC1-FL280"])), options)
+    assert "an aircraft would always get two flight plans" in message
+
+
+def test_the_controller_chooses_from_the_brief(options):
+    shortlists = brief((FIRST, ["AC1-FL320"]), (SECOND, ["AC1-FL320"]))
+    choices = choose((FIRST, "AC2-FL320"), (SECOND, "AC1-FL320"))
+    (message,) = check_choices(choices, options, shortlists)
+    assert message == (
+        f"{FIRST}/AC2-FL320 is not in the brief. Shortlisted for {FIRST}: {FIRST}/AC1-FL320"
+    )
+
+
+def test_the_controller_takes_a_conflict_free_option_if_it_can(options):
+    shortlists = brief((FIRST, ["AC1-FL310", "AC1-FL320"]), (SECOND, ["AC1-FL310", "AC1-FL320"]))
+    good = choose((FIRST, "AC1-FL320"), (SECOND, "AC1-FL320"))
+    assert check_choices(good, options, shortlists) == []
+    bad = choose((FIRST, "AC1-FL310"), (SECOND, "AC1-FL310"))
+    messages = check_choices(bad, options, shortlists)
+    assert len(messages) == 2
+    assert messages[0] == (
+        f"{FIRST}/AC1-FL310 leaves conflicts. Shortlisted options that leave none: "
+        f"{FIRST}/AC1-FL320"
+    )
+
+
+def test_an_option_that_leaves_conflicts_is_valid_when_nothing_better_fits(options):
+    """Each conflict has a conflict-free option, but together they give AC1 two plans."""
+    shortlists = brief((FIRST, ["AC1-FL310", "AC1-FL320"]), (SECOND, ["AC1-FL310", "AC1-FL280"]))
+    assert check_brief(shortlists, options) == []
+    choices = choose((FIRST, "AC1-FL310"), (SECOND, "AC1-FL310"))
+    assert check_choices(choices, options, shortlists) == []
+
+
 @pytest.mark.parametrize("text", ["{}", "```json\n{}\n```", "My decision:\n{}\nEnd."])
 def test_guardrail_reads_the_json_of_the_answer(options, text):
     answer = choose((FIRST, "AC1-FL320"), (SECOND, "AC1-FL320"))
@@ -236,6 +277,20 @@ def test_the_crew_corrects_a_wrong_answer_and_writes_03(two_conflicts, tmp_path,
     assert {m.modified_flight_plan.cruise_altitude_ft for m in output.manoeuvres} == {32000}
 
 
+def test_the_crew_checks_the_choice_against_the_brief(two_conflicts, tmp_path, scripted):
+    """AC1 to FL320 is a valid option, but the analyst did not shortlist it."""
+    folder = shutil.copytree(two_conflicts, tmp_path / "out")
+    llm = scripted(
+        final(brief((FIRST, ["AC2-FL320"]), (SECOND, ["AC2-FL320"]))),
+        final(choose((FIRST, "AC1-FL320"), (SECOND, "AC1-FL320"))),
+        final(choose((FIRST, "AC2-FL320"), (SECOND, "AC2-FL320"))),
+    )
+    output = run_tactical_crew(folder / SURVEILLANCE_FILE)
+    assert llm.answers == []
+    assert "is not in the brief" in llm.prompts[-1]
+    assert {m.aircraft_id for m in output.manoeuvres} == {"AC2"}
+
+
 def test_the_crew_raises_when_the_retries_are_used_up(two_conflicts, tmp_path, scripted):
     folder = shutil.copytree(two_conflicts, tmp_path / "out")
     (folder / TACTICAL_RESOLUTION_FILE).unlink()
@@ -278,6 +333,7 @@ def test_without_atc_use_llm_the_flow_does_not_call_the_crew(tmp_path, monkeypat
     assert run("sample_conflict", tmp_path).state.routes == [CONFLICTS, ALL_APPROVED]
 
 
+@pytest.mark.usefixtures("surveillance_by_code")
 def test_the_flow_uses_the_crew_on_every_attempt(tmp_path, monkeypatch, scripted):
     """Two attempts with the crew: the retry gets the feedback and changes the manoeuvre."""
     monkeypatch.setenv("ATC_USE_LLM", "true")
@@ -291,26 +347,29 @@ def test_the_flow_uses_the_crew_on_every_attempt(tmp_path, monkeypatch, scripted
     )
     flow = run("sample_conflict", tmp_path)
     assert flow.state.routes == [CONFLICTS, RETRY, ALL_APPROVED]
-    assert flow.state.fallbacks == []
+    assert flow.state.fallback_steps == []
     assert "too close to the storm" in llm.prompts[3]
     (decision,) = flow.state.validation.decisions
     assert decision.manoeuvre.new_cruise_altitude_ft == 28000
 
 
+@pytest.mark.usefixtures("surveillance_by_code")
 def test_if_the_llm_fails_the_flow_decides_without_it_and_says_so(tmp_path, monkeypatch, caplog):
     def fail(source):
-        raise ConnectionError("LLM unreachable")
+        raise ConnectionError("LLM unreachable\nsecond line")
 
     monkeypatch.setenv("ATC_USE_LLM", "true")
     monkeypatch.setattr(main, "run_tactical_crew", fail)
     flow = run("sample_conflict", tmp_path)
     assert flow.state.routes == [CONFLICTS, ALL_APPROVED]
-    assert flow.state.fallbacks == ["tactical_resolution, attempt 1"]
+    step = "tactical_resolution, attempt 1: ConnectionError: LLM unreachable"
+    assert flow.state.fallback_steps == [step]
     assert "LLM unreachable" in caplog.text
     report = (tmp_path / "report.md").read_text()
-    assert "LLM failed, decided by code: tactical_resolution, attempt 1" in report
+    assert f"- LLM failed, decided by code: {step}\n" in report
 
 
+@pytest.mark.usefixtures("surveillance_by_code")
 @pytest.mark.parametrize("use_llm", ["false", "true"])
 def test_two_flights_that_may_not_be_moved_need_a_human(tmp_path, monkeypatch, scripted, use_llm):
     """No allowed manoeuvre: the LLM is not called and the conflict is never 'all approved'."""
@@ -325,9 +384,35 @@ def test_two_flights_that_may_not_be_moved_need_a_human(tmp_path, monkeypatch, s
     assert flow.state.surveillance.conflicts[0].movable_aircraft == []
     assert flow.state.routes == [CONFLICTS, FLAGGED]
     assert flow.state.flagged_conflicts == [FIRST]
-    assert flow.state.fallbacks == [] and llm.prompts == []
+    assert flow.state.fallback_steps == [] and llm.prompts == []
     report = (tmp_path / "out" / "report.md").read_text()
-    assert f"Requires human controller** `{FIRST}`: no allowed manoeuvre" in report
+    assert f"Requires human controller** `{FIRST}`: no allowed manoeuvre\n" in report
+
+
+def test_a_conflict_that_runs_out_of_options_keeps_its_history(tmp_path, monkeypatch):
+    """Attempt 1: SECOND is approved with AC1, so AC1 may not change again, and FIRST is
+    rejected. AC2 may not be moved: on the retry FIRST has no option left."""
+    scenario = shutil.copytree(SCENARIOS / "sample_conflict_2", tmp_path / "one_ambulance")
+    aircraft = json.loads((scenario / "aircraft.json").read_text())
+    for record in aircraft:
+        if record["id"] == "AC2":
+            record["status"] = "STS/MEDEVAC"
+    (scenario / "aircraft.json").write_text(json.dumps(aircraft))
+    monkeypatch.setattr(main, "review_manoeuvres", reject_first(99))
+    flow = run(scenario, tmp_path / "out")
+    assert flow.state.routes == [CONFLICTS, RETRY, FLAGGED]
+    assert flow.state.flagged_conflicts == [FIRST]
+    validation = read_output(tmp_path / "out" / SAFETY_VALIDATION_FILE, SafetyValidationOutput)
+    assert [d.conflict_id for d in validation.decisions] == [SECOND]
+    (unsolved,) = validation.unsolved
+    (attempt,) = unsolved.earlier_attempts
+    assert unsolved.conflict_id == FIRST
+    assert (attempt.iteration, attempt.reason) == (0, "too close to the storm")
+    report = (tmp_path / "out" / "report.md").read_text()
+    assert (
+        f"`{FIRST}`: no allowed manoeuvre left, last manoeuvre AC1 level_change, "
+        "rejected because: too close to the storm (1 attempts)"
+    ) in report
 
 
 # --------------------------------------------------------------------------- with the real LLM

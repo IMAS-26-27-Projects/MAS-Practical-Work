@@ -9,7 +9,8 @@ build_options_brief:
     feedback of the supervisor on the manoeuvres already rejected.
     For every conflict, shortlist two to four options from its own list, best first. Include
     different aircraft or types when the list has them, and only options with conflict_free true
-    if there are any. Summarise the supervisor feedback if there is some.
+    if there are any. If conflicts share an aircraft, shortlist at least one manoeuvre that is in
+    the lists of all of them. In the notes, say if an option leaves conflicts. Summarise the supervisor feedback if there is some.
     Use the manoeuvre_simulator tool only if the feedback suggests a manoeuvre that is not in the
     list. If a conflict has no options, leave its shortlist empty and copy the note.
     Copy every conflict_id and option_id exactly as the tool writes them.
@@ -20,7 +21,8 @@ build_options_brief:
 
 choose_manoeuvres:
   description: >
-    Choose exactly one option for every conflict of the options brief that has options.
+    Choose exactly one option for every conflict of the options brief that has options, only from
+    the shortlisted_option_ids of that conflict.
     Prefer an option that leaves no conflict, then the smallest change for the flight. On a retry,
     take the supervisor feedback into account.
     An aircraft has only one flight plan. If two conflicts share an aircraft, either move it with
