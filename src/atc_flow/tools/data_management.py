@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import NamedTuple, get_args
 
 from crewai.tools import BaseTool
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from atc_flow.models import (
     AircraftPriority,
@@ -205,48 +205,58 @@ def prepare_scenario(scenario_dir: str | Path) -> DataManagementOutput:
 # --------------------------------------------------------------------------- tools
 
 
-class ScenarioInput(BaseModel):
-    scenario_dir: str = Field(
-        ..., description=f"Folder with {GRAPH_FILE}, {AIRCRAFT_FILE} and {FLIGHT_PLANS_FILE}"
-    )
+class NoArguments(BaseModel):
+    """The agent gives nothing: code sets the folder, so an agent cannot read another scenario."""
 
 
-class ScenarioLoaderTool(BaseTool):
+class ScenarioTool(BaseTool):
+    """Base of the three tools."""
+
+    args_schema: type[BaseModel] = NoArguments
+    scenario_dir: str = ""
+    """Folder of the scenario, set by code."""
+    used: bool = False
+    """True once the agent has called the tool; the guardrails of the crew require it."""
+
+
+class ScenarioLoaderTool(ScenarioTool):
     name: str = "scenario_loader"
     description: str = (
-        "Loads a scenario and validates its flight plans. Returns JSON with the aircraft, the "
-        "valid flight plans and the rejected ones with their reasons. Rejected plans are never "
-        "repaired. Trajectories and priorities are left empty: other tools compute them."
+        "Loads the scenario and validates its flight plans. It takes no arguments. Returns JSON "
+        "with the aircraft, the valid flight plans and the rejected ones with their reasons. "
+        "Rejected plans are never repaired. Trajectories and priorities are left empty: other "
+        "tools compute them."
     )
-    args_schema: type[BaseModel] = ScenarioInput
 
-    def _run(self, scenario_dir: str) -> str:
-        return load_scenario(scenario_dir).model_dump_json(indent=2)
+    def _run(self) -> str:
+        self.used = True
+        return load_scenario(self.scenario_dir).model_dump_json(indent=2)
 
 
-class TrajectoryTool(BaseTool):
+class TrajectoryTool(ScenarioTool):
     name: str = "nominal_trajectories"
     description: str = (
-        "Builds the nominal 4D trajectory of every valid flight plan of a scenario. Returns JSON "
-        "with one entry per aircraft: waypoint, ETA in seconds, position in NM and altitude in "
-        "ft of each point."
+        "Builds the nominal 4D trajectory of every valid flight plan of the scenario. It takes no "
+        "arguments. Returns JSON with one entry per aircraft: waypoint, ETA in seconds, position "
+        "in NM and altitude in ft of each point."
     )
-    args_schema: type[BaseModel] = ScenarioInput
 
-    def _run(self, scenario_dir: str) -> str:
-        trajectories = build_trajectories(load_scenario(scenario_dir))
+    def _run(self) -> str:
+        self.used = True
+        trajectories = build_trajectories(load_scenario(self.scenario_dir))
         return TypeAdapter(list[Trajectory]).dump_json(trajectories, indent=2).decode()
 
 
-class PriorityRulesTool(BaseTool):
+class PriorityRulesTool(ScenarioTool):
     name: str = "priority_rules"
     description: str = (
-        "Turns the status of every aircraft of a scenario (STS/ indicators, emergency "
-        "transponder codes) into its priority. Returns JSON with one entry per aircraft: level "
-        "(normal, priority or emergency), whether it may be moved, and its handling rules."
+        "Turns the status of every aircraft of the scenario (STS/ indicators, emergency "
+        "transponder codes) into its priority. It takes no arguments. Returns JSON with one entry "
+        "per aircraft: level (normal, priority or emergency), whether it may be moved, and its "
+        "handling rules."
     )
-    args_schema: type[BaseModel] = ScenarioInput
 
-    def _run(self, scenario_dir: str) -> str:
-        priorities = assign_priorities(load_scenario(scenario_dir).aircraft)
+    def _run(self) -> str:
+        self.used = True
+        priorities = assign_priorities(load_scenario(self.scenario_dir).aircraft)
         return TypeAdapter(list[AircraftPriority]).dump_json(priorities, indent=2).decode()

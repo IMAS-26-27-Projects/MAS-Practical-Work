@@ -17,7 +17,10 @@ Options Analyst needs (aircraft that may be moved, handling rules, nearby zones,
 manoeuvre, the reason, the remaining conflicts and the earlier rejected attempts).
 
 Agents only add their decisions (rule 3: numbers come from tools, decisions come from agents),
-and code merges them with the facts. The Conflict Analyst returns type, severity and order per
+and code merges them with the facts. The Data Management agents return the ids of the valid and
+rejected plans, the ids with a trajectory and the priority of each aircraft
+(:class:`ScenarioCheck`, :class:`TrajectoryCheck`, :class:`PriorityAssignments`). The Conflict
+Analyst returns type, severity and order per
 conflict id (:class:`ConflictClassifications`); the Executive Controller returns the id of an
 option of ``ResolutionOptionsTool`` (:class:`ManoeuvreChoices`, turned into a
 :class:`Manoeuvre` by code); the ATC Supervisor returns a :class:`SupervisorReview` per
@@ -201,6 +204,37 @@ class DataManagementOutput(BaseModel):
     @property
     def has_valid_plans(self) -> bool:
         return bool(self.flight_plans)
+
+
+class ScenarioCheck(BaseModel):
+    """Answer of the Flight Data Assistant: which flight plans can be used."""
+
+    valid_aircraft: list[str] = Field(
+        description="aircraft_id of every plan in flight_plans of the tool"
+    )
+    rejected_aircraft: list[str] = Field(
+        description="aircraft_id of every plan in rejected_plans of the tool; empty if none"
+    )
+
+
+class TrajectoryCheck(BaseModel):
+    """Answer of the Trajectory Planner: which flights have a nominal trajectory."""
+
+    aircraft_ids: list[str] = Field(description="aircraft_id of every trajectory of the tool")
+
+
+class PriorityAssignment(BaseModel):
+    """Priority of one aircraft. Code adds the handling rules of the tool."""
+
+    aircraft_id: str = Field(description="Aircraft the priority applies to")
+    level: PriorityLevel = Field(description="normal, priority or emergency")
+    may_be_moved: bool = Field(description="false if the other aircraft must be moved instead")
+
+
+class PriorityAssignments(BaseModel):
+    """Answer of the Flight Priority Officer: one entry per aircraft of the scenario."""
+
+    priorities: list[PriorityAssignment] = Field(description="One entry per aircraft")
 
 
 # --------------------------------------------------------------------------- 01b constraints

@@ -65,7 +65,7 @@ def scenario(tmp_path):
 @pytest.mark.parametrize("name", COURSE_SCENARIOS)
 def test_loader_reads_the_course_scenarios(name):
     folder = SCENARIOS / name
-    out = ScenarioLoaderTool().run(scenario_dir=str(folder))
+    out = ScenarioLoaderTool(scenario_dir=str(folder)).run()
     data = DataManagementOutput.model_validate_json(out)
     assert data.flight_plans == load_flight_plans(folder / "flight_plans.json")
     assert [(a.id, a.speed_kt) for a in data.aircraft] == [
@@ -139,7 +139,7 @@ def test_status_is_normalised(scenario, status, expected):
 @pytest.mark.parametrize("name", COURSE_SCENARIOS)
 def test_trajectories_are_those_of_the_detector(name):
     folder = SCENARIOS / name
-    out = TrajectoryTool().run(scenario_dir=str(folder))
+    out = TrajectoryTool(scenario_dir=str(folder)).run()
     graph = load_airspace_graph(folder / "airspace.graphml")
     aircraft = {a.id: a for a in load_aircraft(folder / "aircraft.json")}
     assert TypeAdapter(list[Trajectory]).validate_json(out) == [
@@ -152,7 +152,7 @@ def test_trajectories_are_those_of_the_detector(name):
 
 def test_rejected_plan_has_no_trajectory(scenario):
     folder = scenario(plans=[PLAN, PLAN | {"aircraft_id": "AC2", "route": ["A", "Z"]}])
-    trajectories = json.loads(TrajectoryTool().run(scenario_dir=str(folder)))
+    trajectories = json.loads(TrajectoryTool(scenario_dir=str(folder)).run())
     assert [t["aircraft_id"] for t in trajectories] == ["AC1"]
 
 
@@ -205,7 +205,7 @@ def test_priority_tool_has_one_entry_per_aircraft(scenario):
     folder = scenario(
         aircraft=[{"id": "AC1", "speed_kt": 480}, {"id": "AC2", "speed_kt": 480, "status": 7700}]
     )
-    out = PriorityRulesTool().run(scenario_dir=str(folder))
+    out = PriorityRulesTool(scenario_dir=str(folder)).run()
     first, second = TypeAdapter(list[AircraftPriority]).validate_json(out)
     assert first == AircraftPriority(aircraft_id="AC1")
     assert (second.aircraft_id, second.level) == ("AC2", "emergency")

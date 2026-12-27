@@ -13,10 +13,10 @@ Each step is a deterministic placeholder (marked ``TODO(crew)``) until its crew 
 (#43-#48) replaces it with the crew kickoff. A step whose crew is ready runs the crew only when
 ``ATC_USE_LLM=true``; otherwise it keeps the deterministic code, so the flow runs end to end
 without an LLM (CI), the routers decide on real data and ``crewai flow plot`` draws the whole
-design. Ready: Surveillance & Conflict (#45) and Tactical Resolution (#46). If the LLM fails, the
-step uses the deterministic code and says so in the report: Surveillance records it in ``02``,
-Tactical in ``state.fallback_steps``. Every step reads and writes its intermediate file in
-``output/`` with the models of ``models.py``.
+design. Ready: Data Management (#43), Surveillance & Conflict (#45) and Tactical Resolution (#46).
+If the LLM fails, the step uses the deterministic code and says so in the report: Surveillance
+records it in ``02``, the others in ``state.fallback_steps``. Every step reads and writes its
+intermediate file in ``output/`` with the models of ``models.py``.
 
 Tactical Resolution reads only ``02`` on the first attempt and only ``04`` on a retry; both
 files are self-contained (#32). The iteration counter lives in the flow state, so no agent can
@@ -39,6 +39,7 @@ from pathlib import Path
 from crewai.flow import Flow, listen, or_, router, start
 from pydantic import BaseModel, Field
 
+from atc_flow.crews.data_management_crew import run_data_management_crew
 from atc_flow.crews.surveillance_crew.surveillance_crew import run_surveillance
 from atc_flow.crews.tactical_resolution_crew import run_tactical_crew
 from atc_flow.llm import llm_enabled
@@ -142,10 +143,29 @@ class ATCFlow(Flow[ATCState]):
 
     @start()
     def data_management(self):
-        """TODO(crew): Data Management Crew - agents call ScenarioLoaderTool, TrajectoryTool and
-        PriorityRulesTool; until then code calls the same functions."""
-        self.state.data = prepare_scenario(self.state.scenario_dir)
-        write_output(self._path(DATA_MANAGEMENT_FILE), self.state.data)
+        """Data Management Crew (#43), or the functions of its tools without an LLM.
+
+        Both ways write the same 01: the guardrails only accept answers that match the tools.
+        """
+        self.state.data = self._data_management_crew() if llm_enabled() else None
+        if self.state.data is None:
+            self.state.data = prepare_scenario(self.state.scenario_dir)
+            write_output(self._path(DATA_MANAGEMENT_FILE), self.state.data)
+
+    def _data_management_crew(self) -> DataManagementOutput | None:
+        """The crew's 01, or None if the LLM failed."""
+        try:
+            return run_data_management_crew(self.state.scenario_dir, self.state.output_dir)
+        except Exception as error:  # connection, timeout or guardrail retries used up
+            self._record_fallback("data_management", error)
+            return None
+
+    def _record_fallback(self, step: str, error: Exception) -> None:
+        """Log that code decides instead of the crew, and keep it for the report."""
+        logger.warning("Crew failed, code decides instead. %s: %s", step, error)
+        # Only the first line: some errors have many and would break the list of the report.
+        summary = (str(error).strip().splitlines() or [""])[0]
+        self.state.fallback_steps.append(f"{step}: {type(error).__name__}: {summary}")
 
     @listen(data_management)
     def airspace_constraints(self):
@@ -196,13 +216,7 @@ class ATCFlow(Flow[ATCState]):
         try:
             return run_tactical_crew(source)
         except Exception as error:  # connection, timeout or guardrail retries used up
-            attempt = self.state.iteration + 1
-            logger.warning("Tactical Resolution crew failed, attempt %s: %s", attempt, error)
-            # Only the first line: some errors have many and would break the list of the report.
-            summary = (str(error).strip().splitlines() or [""])[0]
-            self.state.fallback_steps.append(
-                f"tactical_resolution, attempt {attempt}: {type(error).__name__}: {summary}"
-            )
+            self._record_fallback(f"tactical_resolution, attempt {self.state.iteration + 1}", error)
             return None
 
     @listen(tactical_resolution)

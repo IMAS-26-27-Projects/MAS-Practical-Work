@@ -19,16 +19,13 @@ Validation.
 
 from __future__ import annotations
 
-import re
-from collections.abc import Callable
 from pathlib import Path
-from typing import TypeVar
 
 from crewai import Agent, Crew, Process, Task
 from crewai.agents.agent_builder.base_agent import BaseAgent
 from crewai.project import CrewBase, agent, crew, task
-from pydantic import BaseModel, ValidationError
 
+from atc_flow.crews.guardrails import GUARDRAIL_RETRIES, make_guardrail, parse_answer
 from atc_flow.llm import get_llm
 from atc_flow.models import (
     TACTICAL_RESOLUTION_FILE,
@@ -49,13 +46,8 @@ from atc_flow.tools.manoeuvres import (
     tactical_output,
 )
 
-GUARDRAIL_RETRIES = 2
-"""Extra attempts an agent gets after a rejected answer."""
-
 IDS_IN_MESSAGE = 5
 """Valid option ids shown to the agent when it uses one that does not exist."""
-
-AnswerT = TypeVar("AnswerT", bound=BaseModel)
 
 
 # --------------------------------------------------------------------------- checks
@@ -214,32 +206,6 @@ def build_manoeuvres(choices: ManoeuvreChoices, options: ResolutionOptions) -> l
     return [Manoeuvre.from_choice(choice, options) for choice in chosen]
 
 
-def _parse(raw: str, model: type[AnswerT]) -> AnswerT:
-    """Read the JSON object of an answer, also inside a code block or between other text."""
-    found = re.search(r"\{.*\}", raw, re.DOTALL)
-    return model.model_validate_json(found.group() if found else raw)
-
-
-def make_guardrail(
-    model: type[AnswerT],
-    check: Callable[[AnswerT, ResolutionOptions], list[str]],
-    options: ResolutionOptions,
-):
-    """Task guardrail for the options of this attempt."""
-
-    def guardrail(output):  # CrewAI refuses a string return annotation here
-        try:
-            answer = _parse(output.raw, model)
-        except ValidationError as error:
-            return False, f"The answer is not a valid {model.__name__} JSON: {error}"
-        if problems := check(answer, options):
-            return False, "Fix: " + "; ".join(problems)
-        # CrewAI builds `output_pydantic` from a string; it ignores a returned model.
-        return True, answer.model_dump_json()
-
-    return guardrail
-
-
 # --------------------------------------------------------------------------- crew
 
 
@@ -268,7 +234,7 @@ class TacticalResolutionCrew:
 
     def _check_choices(self, choices: ManoeuvreChoices, options: ResolutionOptions) -> list[str]:
         """Check of EC's answer against the brief that ROA wrote in this run."""
-        brief = _parse(self.build_options_brief().output.raw, OptionsBrief)
+        brief = parse_answer(self.build_options_brief().output.raw, OptionsBrief)
         return check_choices(choices, options, brief)
 
     @agent
@@ -328,8 +294,8 @@ def run_tactical_crew(conflicts_file: str | Path) -> TacticalOutput:
     manoeuvres: list[Manoeuvre] = []
     if any(entry.options for entry in options.conflicts):
         result = TacticalResolutionCrew(options, path).crew().kickoff()
-        brief = _parse(result.tasks_output[0].raw, OptionsBrief)
-        choices = _parse(result.raw, ManoeuvreChoices)
+        brief = parse_answer(result.tasks_output[0].raw, OptionsBrief)
+        choices = parse_answer(result.raw, ManoeuvreChoices)
         if problems := check_choices(choices, options, brief):
             raise ValueError("Executive Controller answer rejected: " + "; ".join(problems))
         manoeuvres = build_manoeuvres(choices, options)
