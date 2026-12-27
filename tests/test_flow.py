@@ -73,7 +73,7 @@ def test_router_1_branches(tmp_path, scenario, expected_route, resolved):
 
 
 def test_all_approved_at_the_first_attempt(tmp_path):
-    """Worked example of the report: AC2 climbs to FL320 and the detector finds no conflict."""
+    """One aircraft climbs to FL320 and the detector finds no conflict."""
     flow = run("sample_conflict", tmp_path)
     assert flow.state.routes == [CONFLICTS, ALL_APPROVED]
     assert flow.state.tactical_inputs == ["02_surveillance.json"]
@@ -101,8 +101,8 @@ def test_still_rejected_at_iteration_2_is_flagged(tmp_path, monkeypatch):
     # The last 04 carries the whole history, so no attempt is repeated.
     (last,) = read_output(tmp_path / "04_safety_validation.json", SafetyValidationOutput).decisions
     assert [a.iteration for a in last.earlier_attempts] == [0, 1]
-    tried = [a.manoeuvre.new_cruise_altitude_ft for a in last.earlier_attempts]
-    assert len({*tried, last.manoeuvre.new_cruise_altitude_ft}) == 3
+    tried = [a.manoeuvre.option_id for a in last.earlier_attempts]
+    assert len({*tried, last.manoeuvre.option_id}) == 3
     report = (tmp_path / "report.md").read_text()
     assert "Requires human controller** `AC1-AC2@112.5`" in report
     assert "forced" in report  # the reason of the last rejection
@@ -130,13 +130,13 @@ def test_retry_only_solves_the_rejected_conflicts(tmp_path, monkeypatch):
     assert kept["AC1-AC2@112.5"] != first.manoeuvres[0]  # rejected: solved again
     assert retry.iteration == 1
     assert flow.state.routes == [CONFLICTS, RETRY, ALL_APPROVED]
-    # The approved manoeuvre moves AC2, so the retry moves the other aircraft instead of
-    # giving AC2 a second, different plan.
+    # The approved manoeuvre moves one aircraft, so the retry moves the other one instead of
+    # giving the first a second, different plan.
     assert kept["AC1-AC2@112.5"].aircraft_id != kept["AC1-AC2@337.5"].aircraft_id
 
 
-def test_placeholder_survives_more_retries(tmp_path, monkeypatch):
-    """The placeholder level changes cycle, so raising MAX_RETRIES does not crash."""
+def test_more_retries_keep_proposing_new_manoeuvres(tmp_path, monkeypatch):
+    """Raising MAX_RETRIES does not run out of options."""
     monkeypatch.setattr(main, "MAX_RETRIES", 4)
     monkeypatch.setattr(main, "review_manoeuvres", supervisor({"AC1-AC2@112.5"}, 99, []))
     flow = run("sample_conflict", tmp_path)

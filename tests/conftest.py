@@ -1,10 +1,54 @@
 """Shared fixtures."""
 
 import pytest
+from crewai import LLM
+from crewai.llms.providers.openai.completion import OpenAICompletion
+
+from atc_flow import main
+from atc_flow.crews.surveillance_crew.surveillance_crew import run_surveillance
+from atc_flow.models import TACTICAL_RESOLUTION_FILE, write_output
+from atc_flow.tools.manoeuvres import best_manoeuvres, load_situation, tactical_output
 
 
 @pytest.fixture(autouse=True)
 def no_llm_unless_marked(request, monkeypatch):
-    """Ignore ATC_USE_LLM from a local .env, except in tests marked llm."""
-    if request.node.get_closest_marker("llm") is None:
-        monkeypatch.delenv("ATC_USE_LLM", raising=False)
+    """Ignore ATC_USE_LLM from a local .env and fail if a model is called, except in tests
+    marked llm. The use of the department LLM is limited.
+
+    The check is at the end because the flow hides a failed call: it falls back to code.
+    """
+    if request.node.get_closest_marker("llm") is not None:
+        yield
+        return
+    calls = []
+
+    def refuse(self, *args, **kwargs):
+        calls.append(self.model)
+        raise RuntimeError("a test without the llm marker called a real LLM")
+
+    monkeypatch.delenv("ATC_USE_LLM", raising=False)
+    # Classes returned by get_llm(): OpenAICompletion (URV and Ollama) or LLM (the others).
+    for provider in (LLM, OpenAICompletion):
+        monkeypatch.setattr(provider, "call", refuse)
+    yield
+    assert not calls, f"this test called a real LLM {len(calls)} time(s): {calls[0]}"
+
+
+@pytest.fixture
+def surveillance_by_code(monkeypatch):
+    """With ATC_USE_LLM=true, the flow does not run the Surveillance crew."""
+    monkeypatch.setattr(
+        main, "run_surveillance", lambda folder, use_crew: run_surveillance(folder, use_crew=False)
+    )
+
+
+@pytest.fixture
+def tactical_by_code(monkeypatch):
+    """With ATC_USE_LLM=true, the flow does not run the Tactical Resolution crew."""
+
+    def by_code(source):
+        output = tactical_output(source, best_manoeuvres(load_situation(source)))
+        write_output(source.parent / TACTICAL_RESOLUTION_FILE, output)
+        return output
+
+    monkeypatch.setattr(main, "run_tactical_crew", by_code)

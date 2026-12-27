@@ -1,23 +1,37 @@
-# Skeleton (issue #13). Full definitions: see the crew issue (#43-#48).
-# The flow passes {conflicts_file}: 02_surveillance.json on the first attempt and
-# 04_safety_validation.json on a retry (issue #32). No other file is read by the agents.
+# Tactical Resolution crew (issue #46). Code gives the tools the file of this attempt (02, or 04
+# on a retry). The agents only write option ids and short texts; code copies every value from the
+# tool. Guardrails check both answers.
 
 build_options_brief:
   description: >
-    Read the conflicts to solve from {conflicts_file}. Call the options tool, and for each
-    conflict shortlist the ids of the options worth considering, add the supervisor feedback
-    when there is one, and describe each shortlisted option in one line.
+    Call the resolution_options tool once, without arguments. It returns the conflicts to solve.
+    Each one has its simulated options, best first, a note, and on a retry the feedback of the
+    supervisor on the manoeuvres already rejected.
+    For every conflict, shortlist two to four options from its own list, best first. Include
+    different aircraft or types when the list has them, and only options with conflict_free true
+    if there are any. If conflicts share an aircraft, shortlist at least one manoeuvre that is in
+    the lists of all of them. In the notes, say if an option leaves conflicts. Summarise
+    the supervisor feedback if there is some.
+    Use the manoeuvre_simulator tool only on a retry, if the feedback suggests a manoeuvre that is
+    not in the list. If a conflict has no options, leave its shortlist empty and copy the note.
+    Copy every conflict_id and option_id exactly as the tool writes them.
   expected_output: >
-    One entry per conflict with the shortlisted option ids, best first, the feedback and a
-    one-line note per option. Refer to options only by their id.
+    One entry per conflict: conflict_id, shortlisted_option_ids (best first), feedback (only on a
+    retry) and notes with one line per shortlisted option.
   agent: resolution_options_analyst
 
 choose_manoeuvres:
   description: >
-    Choose one option per conflict from the options brief.
+    Choose exactly one option for every conflict of the options brief that has options, only from
+    the shortlisted_option_ids of that conflict.
+    Prefer an option that leaves no conflict, then the smallest change for the flight. On a retry,
+    take the supervisor feedback into account.
+    An aircraft has only one flight plan. If two conflicts share an aircraft, either move it with
+    the same manoeuvre in both (the part of the option_id after "/" is identical) or do not move
+    it in one of them. Prefer the same manoeuvre for both.
+    Copy conflict_id and option_id exactly from the brief. Do not write values that are not in it.
   expected_output: >
-    One choice per conflict: the conflict id, the id of the chosen option and a one-sentence
-    rationale.
+    One choice per conflict with options: conflict_id, option_id and a rationale of one sentence.
   agent: executive_controller
   context:
     - build_options_brief

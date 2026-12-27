@@ -17,7 +17,7 @@ from atc_flow.crews.reporting_crew import ReportingCrew
 from atc_flow.crews.safety_validation_crew import SafetyValidationCrew
 from atc_flow.crews.surveillance_crew import SurveillanceCrew
 from atc_flow.crews.tactical_resolution_crew import TacticalResolutionCrew
-from atc_flow.llm import DEFAULT_TEMPERATURE, get_llm
+from atc_flow.llm import DEFAULT_TEMPERATURE, DEFAULT_TIMEOUT_S, get_llm
 
 CREWS_DIR = Path(__file__).resolve().parents[1] / "src" / "atc_flow" / "crews"
 
@@ -28,6 +28,7 @@ LLM_ENV_VARS = (
     "OPENAI_API_KEY",
     "LLM_TEMPERATURE",
     "TEMPERATURE",
+    "LLM_TIMEOUT_S",
 )
 
 ALL_CREWS = [
@@ -108,6 +109,18 @@ def test_get_llm_temperature_fallback_and_validation(monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("LLM_TEMPERATURE", "not-a-float")
     with pytest.raises(ValueError, match="Invalid LLM temperature"):
         get_llm()
+
+
+def test_get_llm_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A lost connection must fail, not block the flow."""
+    _clear_llm_env(monkeypatch)
+    assert get_llm().timeout == DEFAULT_TIMEOUT_S
+    monkeypatch.setenv("LLM_TIMEOUT_S", "30")
+    assert get_llm().timeout == 30
+    for wrong in ("0", "soon"):
+        monkeypatch.setenv("LLM_TIMEOUT_S", wrong)
+        with pytest.raises(ValueError, match="Invalid LLM_TIMEOUT_S"):
+            get_llm()
 
 
 def test_get_llm_keyword_overrides(monkeypatch: pytest.MonkeyPatch) -> None:

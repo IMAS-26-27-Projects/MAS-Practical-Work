@@ -538,7 +538,7 @@ def test_rejected_manoeuvres_are_not_proposed_again(tmp_path):
         folder / SAFETY_VALIDATION_FILE, SafetyValidationOutput(iteration=1, decisions=[decision])
     )
     retry = ResolutionOptions.model_validate_json(
-        ResolutionOptionsTool().run(conflicts_file=str(folder / SAFETY_VALIDATION_FILE))
+        ResolutionOptionsTool(conflicts_file=str(folder / SAFETY_VALIDATION_FILE)).run()
     )
     ids = [o.option_id for o in retry.conflicts[0].options]
     assert ids[0] == third.option_id  # same id as on the first attempt
@@ -559,8 +559,7 @@ def sample(tmp_path_factory) -> Path:
 
 def test_worked_example_of_the_report(sample):
     """AC2 climbs to FL320 in sample_conflict: conflict-free."""
-    out = ManoeuvreSimulatorTool().run(
-        conflicts_file=str(sample / SURVEILLANCE_FILE),
+    out = ManoeuvreSimulatorTool(conflicts_file=str(sample / SURVEILLANCE_FILE)).run(
         conflict_id="AC1-AC2@112.5",
         aircraft_id="AC2",
         type="level_change",
@@ -580,26 +579,31 @@ def test_worked_example_of_the_report(sample):
     [
         ({"new_cruise_altitude_ft": 40000}, "at most 4000 ft"),
         ({"conflict_id": "AC1-AC9@1"}, "Conflicts: AC1-AC2@112.5"),
-        ({"conflicts_file": "output/report.md"}, "02_surveillance.json"),
     ],
 )
 def test_simulator_explains_what_is_wrong(sample, change, message):
     arguments = {
-        "conflicts_file": str(sample / SURVEILLANCE_FILE),
         "conflict_id": "AC1-AC2@112.5",
         "aircraft_id": "AC2",
         "type": "level_change",
         "new_cruise_altitude_ft": 32000,
     }
-    answer = json.loads(ManoeuvreSimulatorTool().run(**(arguments | change)))
+    tool = ManoeuvreSimulatorTool(conflicts_file=str(sample / SURVEILLANCE_FILE))
+    answer = json.loads(tool.run(**(arguments | change)))
     assert answer["allowed"] is False
     assert message in answer["error"]
+
+
+@pytest.mark.parametrize("path", ["", "output/report.md"])
+def test_the_conflicts_must_come_from_02_or_04(path):
+    with pytest.raises(ManoeuvreError, match="must be 02_surveillance.json or 04"):
+        load_situation(path)
 
 
 def test_chosen_option_becomes_a_safe_manoeuvre(sample, tmp_path):
     """From the tool to 03: every id the agents see resolves, and its plan has no conflict."""
     path = str(sample / SURVEILLANCE_FILE)
-    seen = ResolutionOptions.model_validate_json(ResolutionOptionsTool().run(conflicts_file=path))
+    seen = ResolutionOptions.model_validate_json(ResolutionOptionsTool(conflicts_file=path).run())
     full = resolution_options(load_situation(path))
     for name in (DATA_MANAGEMENT_FILE, AIRSPACE_CONSTRAINTS_FILE):
         (tmp_path / name).write_text((sample / name).read_text())

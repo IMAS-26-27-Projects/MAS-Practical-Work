@@ -221,7 +221,7 @@ def test_tool_gives_the_worked_example_of_the_readme(sample_conflict):
     text = PhraseologyTool().run(
         output_dir=str(sample_conflict), conflict_id=decision.conflict_id, reason="traffic"
     )
-    assert text == "AC2, climb to flight level 320, due traffic"
+    assert text == "AC1, climb to flight level 320, due traffic"
 
 
 def test_tool_rejects_an_unknown_conflict(sample_conflict):
