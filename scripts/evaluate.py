@@ -9,7 +9,11 @@ Run:
 
 Writes ``results.csv`` (one row per run) and ``results.md`` (summary per scenario) to
 ``--out``, and the intermediate files of each run to ``--runs-dir/<scenario>/run_<k>/``.
-Exits with 1 if any run failed (error or residual conflict).
+``results.csv`` is saved after each run, so an interrupted evaluation keeps the finished ones.
+Exits with 1 if any run failed (error or residual conflict), 130 if interrupted.
+
+Read the errors in both tables before committing them: API keys are hidden, but the repository
+is public.
 """
 
 from __future__ import annotations
@@ -39,6 +43,10 @@ def _print_run(result: RunResult) -> None:
         f"{result.runtime_s} s, {result.total_tokens} tokens",
         flush=True,
     )
+    if result.fallbacks:
+        print(f"  WARNING: a crew failed and code decided: {result.fallbacks}", file=sys.stderr)
+    if result.llm and not result.llm_calls:
+        print("  WARNING: --llm, but no LLM call completed in this run", file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -82,14 +90,33 @@ def main(argv: list[str] | None = None) -> int:
 
     mode = f"LLM {os.getenv('MODEL', '<MODEL not set>')}" if args.llm else "no LLM"
     print(f"Evaluating {len(scenarios)} scenario(s) x {args.runs} run(s), {mode}", flush=True)
-    results = evaluate(scenarios, args.runs, args.runs_dir, args.llm, progress=_print_run)
+    results: list[RunResult] = []
+
+    def save(result: RunResult) -> None:
+        results.append(result)
+        _print_run(result)
+        try:
+            write_csv(results, args.out / RESULTS_CSV)
+        except OSError as error:  # e.g. open in Excel: keep running, it is written again later
+            print(f"  WARNING: results not saved yet: {error}", file=sys.stderr)
+
+    interrupted = False
+    try:
+        evaluate(scenarios, args.runs, args.runs_dir, args.llm, progress=save)
+    except KeyboardInterrupt:
+        interrupted = True
+        print(f"Interrupted: keeping the {len(results)} finished run(s)", file=sys.stderr)
 
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     title = f"Evaluation results ({mode}, {args.runs} run(s) per scenario, {stamp})"
-    csv_path = write_csv(results, args.out / RESULTS_CSV)
+    if interrupted:
+        title += ", interrupted"
     md_path = write_markdown(results, args.out / RESULTS_MD, title)
+    csv_path = write_csv(results, args.out / RESULTS_CSV)
     print(f"Results written to {csv_path} and {md_path}")
 
+    if interrupted:
+        return 130
     failed = [r for r in results if r.status != "ok"]
     if failed:
         print(f"{len(failed)} of {len(results)} run(s) failed; see {md_path}", file=sys.stderr)

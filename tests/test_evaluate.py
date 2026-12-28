@@ -2,7 +2,9 @@
 
 import csv
 import importlib.util
+import json
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -13,11 +15,14 @@ from atc_flow import main
 from atc_flow.evaluation import (
     RESULTS_CSV,
     RESULTS_MD,
+    RUN_FILES,
     USE_LLM_ENV,
     RunResult,
     TokenCounter,
+    _not_flagged,
     evaluate,
     find_scenarios,
+    hide_secrets,
     residual_conflicts,
     run_once,
     summary_markdown,
@@ -25,15 +30,14 @@ from atc_flow.evaluation import (
 )
 from atc_flow.main import ATCFlow
 from atc_flow.models import (
-    DATA_MANAGEMENT_FILE,
     SAFETY_VALIDATION_FILE,
-    DataManagementOutput,
     SafetyValidationOutput,
     SupervisorReview,
     SupervisorReviews,
     read_output,
     write_output,
 )
+from atc_flow.tools.data_management import prepare_scenario
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIOS = ROOT / "data" / "scenarios"
@@ -53,6 +57,25 @@ def reject_always(conflict_ids: set[str]):
         )
 
     return review
+
+
+def useless_manoeuvres(scenario: Path, best=main.best_manoeuvres):
+    """Stub of ``best_manoeuvres``: the same manoeuvres, but every aircraft keeps its plan."""
+    plans = {p.aircraft_id: p for p in prepare_scenario(scenario).flight_plans}
+    return lambda situation: [
+        m.model_copy(update={"modified_flight_plan": plans[m.aircraft_id]}) for m in best(situation)
+    ]
+
+
+def copy_scenario(name: str, target: Path) -> Path:
+    return Path(shutil.copytree(SCENARIOS / name, target))
+
+
+def load_cli():
+    spec = importlib.util.spec_from_file_location("evaluate_cli", ROOT / "scripts" / "evaluate.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    return cli
 
 
 # --------------------------------------------------------------------------- runs
@@ -91,8 +114,7 @@ def test_llm_switch_is_set_during_the_runs_and_restored(tmp_path, monkeypatch):
 
     class RecordingFlow(ATCFlow):
         def kickoff(self, *args, **kwargs):
-            seen.append(os.environ[USE_LLM_ENV])
-            return super().kickoff(*args, **kwargs)
+            seen.append(os.environ[USE_LLM_ENV])  # and stop: "true" would call the LLM
 
     evaluate([SCENARIOS / "sample_no_conflict"], 1, tmp_path, flow_factory=RecordingFlow)
     evaluate([SCENARIOS / "sample_no_conflict"], 1, tmp_path, True, flow_factory=RecordingFlow)
@@ -130,42 +152,190 @@ def test_retries_and_flagged_conflicts_are_counted(tmp_path, monkeypatch):
 
 
 def test_no_residual_without_conflicts(tmp_path):
-    run_once(SCENARIOS / "sample_no_conflict", tmp_path)
-    assert residual_conflicts(tmp_path) == []
-
-
-def test_an_approved_manoeuvre_that_solves_nothing_is_caught(tmp_path):
-    """Forge 04 so the approved manoeuvre keeps the original plan: the conflict remains."""
-    run_once(SCENARIOS / "sample_conflict", tmp_path)
-    path = tmp_path / SAFETY_VALIDATION_FILE
-    validation = read_output(path, SafetyValidationOutput)
-    data = read_output(tmp_path / DATA_MANAGEMENT_FILE, DataManagementOutput)
-    [decision] = validation.decisions
-    original = next(p for p in data.flight_plans if p.aircraft_id == decision.manoeuvre.aircraft_id)
-    useless = decision.manoeuvre.model_copy(update={"modified_flight_plan": original})
-    forged = decision.model_copy(update={"manoeuvre": useless})
-    write_output(path, validation.model_copy(update={"decisions": [forged]}))
-    assert residual_conflicts(tmp_path) == [decision.conflict_id]
+    scenario = SCENARIOS / "sample_no_conflict"
+    run_once(scenario, tmp_path)
+    assert residual_conflicts(scenario, tmp_path) == []
 
 
 def test_run_with_a_residual_conflict_fails(tmp_path, monkeypatch):
-    """The flow approves a manoeuvre that solves nothing; the evaluation must flag the run."""
-    original_review = main.review_manoeuvres
-
-    def approve_useless(tactical, remaining):
-        return original_review(tactical, {conflict_id: [] for conflict_id in remaining})
-
-    def keep_original_plan(conflict, data, iteration, moved, kept):
-        manoeuvre = placeholder(conflict, data, iteration, moved, kept)
-        plan = next(p for p in data.flight_plans if p.aircraft_id == manoeuvre.aircraft_id)
-        return manoeuvre.model_copy(update={"modified_flight_plan": plan})
-
-    placeholder = main.placeholder_manoeuvre
-    monkeypatch.setattr(main, "review_manoeuvres", approve_useless)
-    monkeypatch.setattr(main, "placeholder_manoeuvre", keep_original_plan)
-    result = run_once(SCENARIOS / "sample_conflict", tmp_path)
+    """The flow approves a manoeuvre that solves nothing; the evaluation must fail the run."""
+    scenario = SCENARIOS / "sample_conflict"
+    monkeypatch.setattr(main, "best_manoeuvres", useless_manoeuvres(scenario))
+    monkeypatch.setattr(main, "review_manoeuvres", reject_always(set()))  # approves everything
+    result = run_once(scenario, tmp_path)
+    assert result.approved == 1
     assert result.status == "residual_conflict"
     assert result.residual_conflicts == "AC1-AC2@112.5"
+
+
+def forge_04(output_dir: Path, **update) -> None:
+    path = output_dir / SAFETY_VALIDATION_FILE
+    write_output(path, read_output(path, SafetyValidationOutput).model_copy(update=update))
+
+
+def test_a_conflict_that_nobody_solved_or_flagged_is_caught(tmp_path):
+    scenario = SCENARIOS / "sample_conflict"
+    run_once(scenario, tmp_path)
+    forge_04(tmp_path, decisions=[])
+    assert residual_conflicts(scenario, tmp_path) == ["AC1-AC2@112.5"]
+    (tmp_path / SAFETY_VALIDATION_FILE).unlink()  # as if Surveillance had missed it
+    assert residual_conflicts(scenario, tmp_path) == ["AC1-AC2@112.5"]
+
+
+def test_solving_only_one_of_two_separate_pairs_is_caught(tmp_path):
+    """AC3 and AC4 repeat the conflict of AC1 and AC2, 10000 ft higher."""
+    scenario = copy_scenario("sample_conflict", tmp_path / "two_pairs")
+    twin = {"AC1": "AC3", "AC2": "AC4"}
+    aircraft = json.loads((scenario / "aircraft.json").read_text())
+    aircraft += [a | {"id": twin[a["id"]]} for a in aircraft]
+    plans = json.loads((scenario / "flight_plans.json").read_text())
+    plans += [
+        p | {"aircraft_id": twin[p["aircraft_id"]], "cruise_altitude_ft": 40000} for p in plans
+    ]
+    (scenario / "aircraft.json").write_text(json.dumps(aircraft))
+    (scenario / "flight_plans.json").write_text(json.dumps(plans))
+    out = tmp_path / "out"
+    result = run_once(scenario, out)
+    assert (result.status, result.approved) == ("ok", 2)
+    decisions = read_output(out / SAFETY_VALIDATION_FILE, SafetyValidationOutput).decisions
+    forge_04(out, decisions=[d for d in decisions if d.conflict_id.startswith("AC1-")])
+    assert residual_conflicts(scenario, out) == ["AC3-AC4@112.5"]
+
+
+def test_a_conflict_without_any_manoeuvre_is_flagged_not_residual(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "best_manoeuvres", lambda situation: [])
+    result = run_once(SCENARIOS / "sample_conflict", tmp_path)
+    assert (result.status, result.flagged, result.manoeuvres) == ("ok", 1, 0)
+
+
+@pytest.mark.parametrize("flagged", ["AC1-AC2@112.5", "AC1-AC2@337.5"])
+def test_a_flagged_conflict_does_not_hide_another_of_the_same_pair(tmp_path, monkeypatch, flagged):
+    """One conflict is flagged; the manoeuvre of the other is approved but solves nothing."""
+    scenario = SCENARIOS / "sample_conflict_2"
+    monkeypatch.setattr(main, "best_manoeuvres", useless_manoeuvres(scenario))
+    monkeypatch.setattr(main, "review_manoeuvres", reject_always({flagged}))
+    result = run_once(scenario, tmp_path)
+    assert (result.approved, result.flagged) == (1, 1)
+    assert result.status == "residual_conflict"
+    assert {flagged, result.residual_conflicts} == {"AC1-AC2@112.5", "AC1-AC2@337.5"}
+
+
+def test_flagged_conflict_is_still_excused_if_its_time_changed():
+    decision = SupervisorReview(conflict_id="AC1-AC2@100", decision="rejected", reason="forced")
+    validation = SafetyValidationOutput.model_construct(decisions=[decision], unsolved=[])
+    assert _not_flagged(["AC1-AC2@130"], validation) == []
+    assert _not_flagged(["AC1-AC2@130", "AC1-AC2@400"], validation) == ["AC1-AC2@400"]
+    assert _not_flagged(["AC1-AC3@100"], validation) == ["AC1-AC3@100"]
+
+
+def test_zones_come_from_the_scenario_not_from_01b(tmp_path):
+    """01b without the zone, as a crew that lost it would write: the check still finds it."""
+    scenario = copy_scenario("sample_no_conflict", tmp_path / "zone")
+    aircraft = prepare_scenario(scenario).flight_plans[0].aircraft_id
+    zone = {
+        "zone_id": "R1",
+        "type": "restricted",
+        "geometry": {
+            "kind": "circle",
+            "center": {"latitude": 41.0, "longitude": 2.0},
+            "radius_nm": 200,
+        },
+        "lower_fl": 0,
+        "upper_fl": 600,
+        "time_windows": [{"start_s": 0, "end_s": 100000}],
+    }
+    (scenario / "restricted_zones.json").write_text(json.dumps([zone]))
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "01b_airspace_constraints.json").write_text("{}")
+    residual = residual_conflicts(scenario, out)
+    assert [r for r in residual if r.startswith(f"{aircraft}-R1@")]
+
+
+# --------------------------------------------------------------------------- old files
+
+
+def test_files_of_an_earlier_run_are_not_read(tmp_path):
+    run_once(SCENARIOS / "sample_conflict_2", tmp_path)
+    (tmp_path / "notes.txt").write_text("mine")
+
+    class BrokenFlow(ATCFlow):
+        def kickoff(self, *args, **kwargs):
+            raise RuntimeError("fails at once")
+
+    result = run_once(SCENARIOS / "sample_conflict", tmp_path, flow_factory=BrokenFlow)
+    assert (result.status, result.conflicts) == ("error", 0)
+    assert not [name for name in RUN_FILES if (tmp_path / name).exists()]
+    assert (tmp_path / "notes.txt").exists()  # only the files of the flow are deleted
+
+
+# --------------------------------------------------------------------------- fallbacks
+
+
+def test_fallbacks_are_recorded_and_not_counted_as_llm_results(tmp_path, monkeypatch):
+    def fail(*args):
+        raise ConnectionError("LLM unreachable\nsecond line")
+
+    surveillance = main.run_surveillance
+
+    def surveillance_fallback(folder, use_crew):
+        return surveillance(folder, use_crew=False).model_copy(
+            update={"classified_by": "fallback", "crew_error": "ConnectionError: down"}
+        )
+
+    monkeypatch.setattr(main, "run_data_management_crew", fail)
+    monkeypatch.setattr(main, "run_surveillance", surveillance_fallback)
+    monkeypatch.setattr(main, "run_tactical_crew", fail)
+    [result] = evaluate([SCENARIOS / "sample_conflict"], 1, tmp_path, use_llm=True)
+    assert result.status == "ok"
+    assert result.llm and result.llm_calls == 0 and not result.llm_only
+    assert result.fallbacks.split(" | ") == [
+        "data_management: ConnectionError: LLM unreachable",
+        "tactical_resolution, attempt 1: ConnectionError: LLM unreachable",
+        "surveillance: ConnectionError: down",
+    ]
+
+
+def test_llm_only_needs_calls_and_no_fallback():
+    assert RunResult("s", 1, llm=True, llm_calls=2).llm_only
+    assert not RunResult("s", 1, llm=True, llm_calls=0).llm_only
+    assert not RunResult("s", 1, llm=True, llm_calls=2, fallbacks="surveillance: x").llm_only
+    assert not RunResult("s", 1, llm=True, llm_calls=2, status="error").llm_only
+
+
+# --------------------------------------------------------------------------- secrets
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Incorrect API key provided: sk-abc12***wxyz.",
+        "Received API Key = sk-...wxyz, Key Hash (Token) =wxyz99",
+        "headers: Authorization: Bearer abcwxyz",
+        "{'api_key': 'abcwxyz'}",
+        "refused by the server: my-own-wxyz-key",
+    ],
+)
+def test_api_keys_are_hidden(monkeypatch, text):
+    monkeypatch.setenv("OPENAI_API_KEY", "my-own-wxyz-key")
+    assert "wxyz" not in hide_secrets(text)
+    assert "[hidden]" in hide_secrets(text)
+
+
+def test_normal_errors_are_not_changed():
+    text = "ValidationError: 2 errors for TacticalOutput: AC1-AC2@112.5 has no manoeuvre"
+    assert hide_secrets(text) == text
+
+
+def test_the_error_of_a_run_hides_the_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "my-own-wxyz-key")
+
+    class BrokenFlow(ATCFlow):
+        def kickoff(self, *args, **kwargs):
+            raise RuntimeError("401 for my-own-wxyz-key")
+
+    result = run_once(SCENARIOS / "sample_conflict", tmp_path, flow_factory=BrokenFlow)
+    assert result.error == "RuntimeError: 401 for [hidden]"
 
 
 # --------------------------------------------------------------------------- tokens
@@ -214,20 +384,55 @@ def test_csv_has_one_row_per_run(tmp_path):
 def test_summary_lists_the_failed_runs():
     results = [
         RunResult("s", 1, route="no_conflicts"),
-        RunResult("s", 2, status="error", error="RuntimeError: boom"),
+        RunResult("s", 2, status="error", error="RuntimeError: boom\n  more"),
         RunResult("s", 3, status="residual_conflict", residual_conflicts="AC1-AC2@1.0"),
     ]
     text = summary_markdown(results, "T")
-    assert "| s | 3 | 1 | 1 | 1 | `no_conflicts` |" in text
-    assert "- s run 2 (error): RuntimeError: boom" in text
+    assert "| s | 3 | 1 | - | 1 | 1 | `no_conflicts` |" in text
+    assert "- s run 2 (error): RuntimeError: boom\n- s run 3" in text  # first line only
     assert "- s run 3 (residual_conflict): residual conflicts: AC1-AC2@1.0" in text
 
 
+def test_summary_separates_the_runs_not_decided_by_the_llm():
+    results = [
+        RunResult("s", 1, llm=True, llm_calls=4),
+        RunResult("s", 2, llm=True, llm_calls=4, fallbacks="surveillance: down"),
+        RunResult("s", 3, llm=True),
+    ]
+    text = summary_markdown(results, "T")
+    assert "| s | 3 | 3 | 1 | 0 | 0 |" in text
+    assert "- s run 1:" not in text
+    assert "- s run 2: surveillance: down" in text
+    assert "- s run 3: no LLM call completed; no fallback recorded" in text
+
+
+def test_interrupted_evaluation_keeps_the_finished_runs(tmp_path, monkeypatch):
+    cli = load_cli()
+
+    def two_runs_then_ctrl_c(scenarios, runs, runs_dir, use_llm, progress):
+        progress(RunResult("s", 1))
+        assert (tmp_path / RESULTS_CSV).exists()  # saved after the first run
+        progress(RunResult("s", 2))
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "evaluate", two_runs_then_ctrl_c)
+    assert cli.main(["--runs", "5", "--out", str(tmp_path)]) == 130
+    rows = list(csv.DictReader((tmp_path / RESULTS_CSV).open(encoding="utf-8")))
+    assert [r["run"] for r in rows] == ["1", "2"]
+    assert "interrupted" in (tmp_path / RESULTS_MD).read_text("utf-8")
+
+
+def test_command_line_warns_about_runs_without_llm_calls(tmp_path, monkeypatch, capsys):
+    cli = load_cli()
+    monkeypatch.setattr(
+        cli, "evaluate", lambda *args, progress: progress(RunResult("s", 1, llm=True))
+    )
+    assert cli.main(["--llm", "--out", str(tmp_path)]) == 0
+    assert "no LLM call completed" in capsys.readouterr().err
+
+
 def test_command_line_writes_both_tables(tmp_path):
-    spec = importlib.util.spec_from_file_location("evaluate_cli", ROOT / "scripts" / "evaluate.py")
-    cli = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(cli)
-    code = cli.main(
+    code = load_cli().main(
         [
             "--scenario",
             str(SCENARIOS / "sample_no_conflict"),
@@ -239,4 +444,6 @@ def test_command_line_writes_both_tables(tmp_path):
     )
     assert code == 0
     assert (tmp_path / RESULTS_CSV).exists()
-    assert "| sample_no_conflict | 1 | 1 | 0 | 0 |" in (tmp_path / RESULTS_MD).read_text("utf-8")
+    assert "| sample_no_conflict | 1 | 1 | - | 0 | 0 |" in (tmp_path / RESULTS_MD).read_text(
+        "utf-8"
+    )

@@ -2,18 +2,18 @@
 
 Runs :class:`~atc_flow.main.ATCFlow` on each scenario ``N`` times and records, per run: the
 route taken by the routers, conflicts, manoeuvres, approvals, retries, flagged conflicts,
-runtime, LLM tokens and the error if the run failed. Each run writes its intermediate files in
-its own folder, so a failed run can be inspected afterwards.
+runtime, LLM tokens, the crews that fell back to code and the error if the run failed. Each run
+writes its intermediate files in its own folder, so a failed run can be inspected afterwards.
 
 **Safety check** (:func:`residual_conflicts`): the deterministic detector is run again on the
-flight plans with the approved manoeuvres of ``04`` applied. A run fails the check if an
-aircraft moved by an approved manoeuvre still has a conflict, except the conflicts flagged for
-a human controller (same aircraft, or same aircraft and zone). Without conflicts there is
-nothing to check.
+flight plans of the scenario with the approved manoeuvres of ``04`` applied. A run fails the
+check if any conflict is left that was not flagged for a human controller, whoever was moved.
+Plans and zones come from the scenario files, not from the output of the crews.
 
 The crews run only with ``ATC_USE_LLM=true`` (``--llm``); otherwise each step is the
 deterministic code, so the evaluation also works in CI. Tokens are counted from CrewAI's
-``LLMCallCompletedEvent`` and are 0 without an LLM.
+``LLMCallCompletedEvent`` and are 0 without an LLM. If a crew fails the flow decides by code and
+goes on, so such a run can be ok without being a result of the LLM: see ``RunResult.llm_only``.
 
 Run: ``uv run python scripts/evaluate.py --help``.
 """
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import csv
 import os
+import re
 import statistics
 import time
 from collections import Counter
@@ -32,26 +33,72 @@ from typing import Any
 
 from crewai.events import LLMCallCompletedEvent, crewai_event_bus
 
+from atc_flow.llm import llm_enabled
 from atc_flow.main import ATCFlow
 from atc_flow.models import (
     AIRSPACE_CONSTRAINTS_FILE,
     DATA_MANAGEMENT_FILE,
+    REPORT_FILE,
     SAFETY_VALIDATION_FILE,
     SURVEILLANCE_FILE,
-    AirspaceConstraintsOutput,
-    ClassifiedConflict,
-    DataManagementOutput,
+    TACTICAL_RESOLUTION_FILE,
     SafetyValidationOutput,
     SurveillanceOutput,
     read_output,
 )
+from atc_flow.tools.airspace_constraints import build_airspace_constraints
 from atc_flow.tools.conflict_detection import load_airspace_graph
+from atc_flow.tools.data_management import prepare_scenario
 from atc_flow.tools.severity import detect_with_context
 
 SCENARIOS_DIR = Path(__file__).resolve().parents[2] / "data" / "scenarios"
 RESULTS_CSV = "results.csv"
 RESULTS_MD = "results.md"
 USE_LLM_ENV = "ATC_USE_LLM"
+
+RUN_FILES = (
+    DATA_MANAGEMENT_FILE,
+    AIRSPACE_CONSTRAINTS_FILE,
+    SURVEILLANCE_FILE,
+    TACTICAL_RESOLUTION_FILE,
+    SAFETY_VALIDATION_FILE,
+    REPORT_FILE,
+)
+"""Files the flow writes, deleted before each run so that an old one is never read."""
+
+
+# --------------------------------------------------------------------------- errors
+
+HIDDEN = "[hidden]"
+_SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD)$", re.IGNORECASE)
+_SECRET_TEXT = (
+    re.compile(r"()\bsk-[\w.*\-]+"),
+    re.compile(r"(\bbearer\s+)[^\s'\",}]+", re.IGNORECASE),
+    re.compile(r"(\bapi[ _-]?key\b[^:=\n]{0,20}[:=]\s*['\"]?)[^\s'\",}]+", re.IGNORECASE),
+    re.compile(r"(\bkey hash\b[^:=\n]{0,20}[:=]\s*['\"]?)[^\s'\",}]+", re.IGNORECASE),
+)
+
+
+def hide_secrets(text: str) -> str:
+    """Hide API keys in an error message: the results are committed to a public repository.
+
+    Hides the values of the environment variables that hold a secret and anything that looks
+    like a key, also a shortened one. Read the errors anyway before committing them.
+    """
+    for name, value in os.environ.items():
+        if _SECRET_NAME.search(name) and len(value) >= 8:
+            text = text.replace(value, HIDDEN)
+    for pattern in _SECRET_TEXT:
+        text = pattern.sub(rf"\g<1>{HIDDEN}", text)
+    return text
+
+
+def _describe(error: Exception) -> str:
+    return hide_secrets(f"{type(error).__name__}: {error}")
+
+
+def _first_line(text: str) -> str:
+    return (text.strip().splitlines() or [""])[0]
 
 
 # --------------------------------------------------------------------------- results
@@ -72,14 +119,23 @@ class RunResult:
     retries: int = 0
     flagged: int = 0
     residual_conflicts: str = ""
-    """Ids of the conflicts left by approved manoeuvres, separated by spaces."""
+    """Ids of the conflicts left and not flagged, separated by spaces."""
     runtime_s: float = 0.0
     llm_calls: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
+    llm: bool = False
+    """True if the crews were asked to use the LLM (``--llm``)."""
+    fallbacks: str = ""
+    """Steps where the crew failed and code decided, with the error, separated by `` | ``."""
     error: str = ""
     output_dir: str = ""
+
+    @property
+    def llm_only(self) -> bool:
+        """Passed with the LLM and without any fallback: a success of the crews."""
+        return self.status == "ok" and self.llm and self.llm_calls > 0 and not self.fallbacks
 
 
 @dataclass
@@ -120,39 +176,57 @@ class TokenCounter:
 # --------------------------------------------------------------------------- safety check
 
 
-def _conflict_key(conflict: ClassifiedConflict) -> tuple[frozenset[str], str | None]:
-    """The aircraft of a conflict, and its zone for a conflict with a zone."""
-    zone = conflict.zone_conflict.zone_id if conflict.zone_conflict is not None else None
-    return frozenset(conflict.aircraft), zone
+def _pair_and_time(conflict_id: str) -> tuple[str, float]:
+    """``AC1-AC2@112.5`` -> ``("AC1-AC2", 112.5)``; the pair can be an aircraft and a zone."""
+    pair, _, time_s = conflict_id.rpartition("@")
+    return pair, float(time_s)
 
 
-def residual_conflicts(output_dir: str | Path) -> list[str]:
-    """Conflict ids that remain after applying the approved manoeuvres of ``04``.
+def _not_flagged(remaining: Sequence[str], validation: SafetyValidationOutput) -> list[str]:
+    """Ids of the ``remaining`` conflicts that ``04`` does not leave to a human controller.
 
-    Only the conflicts of an aircraft moved by an approved manoeuvre count, and those flagged
-    for a human controller (rejected at the last attempt) are left out. Empty when the run has
-    no ``04`` (no conflicts, or no valid flight plan).
+    A manoeuvre can change the time of a conflict, and so its id. So each remaining conflict is
+    matched, one to one, with the closest one in time that ``04`` has for the same pair. It is
+    excused only if that one was flagged: a flagged conflict never hides another one of the same
+    pair, nor one whose manoeuvre was approved.
     """
-    folder = Path(output_dir)
-    if not (folder / SAFETY_VALIDATION_FILE).exists():
-        return []
-    validation = read_output(folder / SAFETY_VALIDATION_FILE, SafetyValidationOutput)
-    approved = [d.manoeuvre for d in validation.decisions if d.decision == "approved"]
-    if not approved:
-        return []
-    data = read_output(folder / DATA_MANAGEMENT_FILE, DataManagementOutput)
-    constraints = read_output(folder / AIRSPACE_CONSTRAINTS_FILE, AirspaceConstraintsOutput)
-    graph = load_airspace_graph(Path(data.scenario_dir) / "airspace.graphml")
+    flagged = {d.conflict_id: d.decision == "rejected" for d in validation.decisions}
+    flagged |= {u.conflict_id: True for u in validation.unsolved}
+    candidates = []
+    for left in remaining:
+        pair, time_s = _pair_and_time(left)
+        for known in flagged:
+            known_pair, known_time_s = _pair_and_time(known)
+            if known_pair == pair:
+                candidates.append((abs(time_s - known_time_s), left, known))
+    match: dict[str, str] = {}
+    for _, left, known in sorted(candidates):
+        if left not in match and known not in match.values():
+            match[left] = known
+    return [left for left in remaining if left not in match or not flagged[match[left]]]
+
+
+def residual_conflicts(scenario_dir: str | Path, output_dir: str | Path) -> list[str]:
+    """Ids of the conflicts left with the approved manoeuvres of ``04`` that nobody reported.
+
+    Every conflict counts, whoever was moved, except those flagged for a human controller
+    (rejected at the last attempt, or without any allowed manoeuvre). Without a ``04`` the
+    original flight plans are checked, so a missed conflict is found too. The plans and the zones
+    are rebuilt from the scenario: ``01`` and ``01b`` are written by the crews under evaluation.
+    """
+    data = prepare_scenario(scenario_dir)
+    constraints = build_airspace_constraints(scenario_dir)
+    graph = load_airspace_graph(Path(scenario_dir) / "airspace.graphml")
+    path = Path(output_dir) / SAFETY_VALIDATION_FILE
+    validation = (
+        read_output(path, SafetyValidationOutput) if path.exists() else SafetyValidationOutput()
+    )
     plans = {p.aircraft_id: p for p in data.flight_plans}
-    plans |= {m.aircraft_id: m.modified_flight_plan for m in approved}
-    moved = {m.aircraft_id for m in approved}
-    flagged = {_conflict_key(d.conflict) for d in validation.decisions if d.conflict is not None}
+    for d in validation.decisions:
+        if d.decision == "approved":
+            plans[d.manoeuvre.aircraft_id] = d.manoeuvre.modified_flight_plan
     after = detect_with_context(data, constraints, graph, list(plans.values()))
-    return [
-        c.conflict_id
-        for c in after.conflicts
-        if moved & set(c.aircraft) and _conflict_key(c) not in flagged
-    ]
+    return _not_flagged([c.conflict_id for c in after.conflicts], validation)
 
 
 # --------------------------------------------------------------------------- runs
@@ -163,12 +237,26 @@ def find_scenarios(root: str | Path = SCENARIOS_DIR) -> list[Path]:
     return sorted(p.parent for p in Path(root).glob("*/airspace.graphml"))
 
 
+def _fallbacks(flow: ATCFlow) -> list[str]:
+    """Steps decided by code because the crew failed. Surveillance records its own in ``02``."""
+    steps = list(flow.state.fallback_steps)
+    surveillance = flow.state.surveillance
+    if (
+        surveillance is not None
+        and surveillance.classified_by == "fallback"
+        and not any(step.startswith("surveillance") for step in steps)
+    ):
+        steps.append(f"surveillance: {surveillance.crew_error}")
+    return [_first_line(hide_secrets(step)) for step in steps]
+
+
 def _read_counts(result: RunResult, flow: ATCFlow, output_dir: Path) -> None:
     """Fill the counts from the flow state and, if the state is incomplete, from the files."""
     state = flow.state
     result.route = " -> ".join(state.routes)
     result.retries = state.iteration
     result.flagged = len(state.flagged_conflicts)
+    result.fallbacks = " | ".join(_fallbacks(flow))
     surveillance = state.surveillance
     if surveillance is None and (output_dir / SURVEILLANCE_FILE).exists():
         surveillance = read_output(output_dir / SURVEILLANCE_FILE, SurveillanceOutput)
@@ -187,8 +275,12 @@ def run_once(
 ) -> RunResult:
     """Run the flow once on one scenario and check its result; never raises."""
     scenario_dir, output_dir = Path(scenario_dir), Path(output_dir)
-    result = RunResult(scenario=scenario_dir.name, run=run, output_dir=str(output_dir))
+    result = RunResult(
+        scenario=scenario_dir.name, run=run, llm=llm_enabled(), output_dir=str(output_dir)
+    )
     output_dir.mkdir(parents=True, exist_ok=True)
+    for name in RUN_FILES:
+        (output_dir / name).unlink(missing_ok=True)
     flow = flow_factory()
     start = time.perf_counter()
     with TokenCounter() as tokens:
@@ -196,7 +288,7 @@ def run_once(
             flow.kickoff(inputs={"scenario_dir": str(scenario_dir), "output_dir": str(output_dir)})
         except Exception as exc:  # a failed run is a result of the evaluation
             result.status = "error"
-            result.error = f"{type(exc).__name__}: {exc}"
+            result.error = _describe(exc)
     result.runtime_s = round(time.perf_counter() - start, 2)
     result.llm_calls = tokens.calls
     result.prompt_tokens = tokens.prompt_tokens
@@ -205,13 +297,13 @@ def run_once(
     try:
         _read_counts(result, flow, output_dir)
         if result.status == "ok":
-            residual = residual_conflicts(output_dir)
+            residual = residual_conflicts(scenario_dir, output_dir)
             if residual:
                 result.status = "residual_conflict"
                 result.residual_conflicts = " ".join(residual)
     except Exception as exc:  # unreadable output files are a failure of the run too
         result.status = "error"
-        result.error = result.error or f"{type(exc).__name__}: {exc}"
+        result.error = result.error or _describe(exc)
     return result
 
 
@@ -224,7 +316,8 @@ def evaluate(
     progress: Callable[[RunResult], None] | None = None,
 ) -> list[RunResult]:
     """Run every scenario ``runs`` times; run ``k`` of scenario ``s`` writes to
-    ``runs_dir/s/run_k``. ``use_llm`` sets ``ATC_USE_LLM`` for the duration of the call."""
+    ``runs_dir/s/run_k``. ``use_llm`` sets ``ATC_USE_LLM`` for the duration of the call.
+    ``progress`` is called after each run, e.g. to save the results so far."""
     if runs < 1:
         raise ValueError("runs must be at least 1")
     previous = os.environ.get(USE_LLM_ENV)
@@ -266,13 +359,15 @@ def _mean(values: Sequence[float]) -> str:
 
 
 def summary_markdown(results: Sequence[RunResult], title: str = "Evaluation results") -> str:
-    """Summary table per scenario, then the failed runs with their error or residual."""
+    """Summary table per scenario, then the failed runs and those not decided by the LLM only.
+
+    Errors are cut to their first line; the CSV has the full text."""
     lines = [
         f"# {title}",
         "",
-        "| Scenario | Runs | OK | Errors | Residual | Most common route | Conflicts | "
-        "Approved | Retries | Flagged | Runtime (s) | Tokens |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| Scenario | Runs | OK | OK, LLM only | Errors | Residual | Most common route | "
+        "Conflicts | Approved | Retries | Flagged | Runtime (s) | Tokens |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     by_scenario: dict[str, list[RunResult]] = {}
     for r in results:
@@ -282,8 +377,9 @@ def summary_markdown(results: Sequence[RunResult], title: str = "Evaluation resu
         routes = Counter(r.route for r in rows if r.route)
         route = routes.most_common(1)[0][0] if routes else "-"
         ok = [r for r in rows if r.status != "error"]
+        llm_only = sum(r.llm_only for r in rows) if any(r.llm for r in rows) else "-"
         lines.append(
-            f"| {scenario} | {len(rows)} | {status['ok']} | {status['error']} | "
+            f"| {scenario} | {len(rows)} | {status['ok']} | {llm_only} | {status['error']} | "
             f"{status['residual_conflict']} | `{route}` | "
             f"{_mean([r.conflicts for r in ok])} | {_mean([r.approved for r in ok])} | "
             f"{_mean([r.retries for r in ok])} | {_mean([r.flagged for r in ok])} | "
@@ -292,14 +388,23 @@ def summary_markdown(results: Sequence[RunResult], title: str = "Evaluation resu
     lines += [
         "",
         "Conflicts, approved, retries and flagged are means over the runs that did not raise; "
-        "runtime and tokens over all runs.",
+        "runtime and tokens over all runs. *OK, LLM only* leaves out the runs without LLM calls "
+        "and those where a crew failed and code decided.",
     ]
     failed = [r for r in results if r.status != "ok"]
     if failed:
         lines += ["", "## Failed runs", ""]
         for r in failed:
-            detail = r.error or f"residual conflicts: {r.residual_conflicts}"
+            detail = _first_line(r.error) or f"residual conflicts: {r.residual_conflicts}"
             lines.append(f"- {r.scenario} run {r.run} ({r.status}): {detail}")
+    by_code = [r for r in results if r.llm and (r.fallbacks or not r.llm_calls)]
+    if by_code:
+        lines += ["", "## Runs not decided by the LLM only", ""]
+        for r in by_code:
+            calls = "" if r.llm_calls else "no LLM call completed; "
+            lines.append(
+                f"- {r.scenario} run {r.run}: {calls}{r.fallbacks or 'no fallback recorded'}"
+            )
     return "\n".join(lines) + "\n"
 
 

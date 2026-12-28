@@ -262,7 +262,11 @@ uv run python scripts/evaluate.py --runs 5 --llm                   # crews with 
 uv run python scripts/evaluate.py --runs 5 --llm --out docs/final/results
 ```
 
-Each run writes its intermediate files to `output/evaluation/runs/<scenario>/run_<k>/`. The script writes `results.csv` (one row per run: route, conflicts, manoeuvres, approvals, retries, flagged conflicts, runtime, tokens, error) and `results.md` (summary per scenario, then the failed runs) to `--out`. After each run it applies the approved manoeuvres of `04` and runs the detector again: a run fails if an approved manoeuvre leaves a conflict. It exits with 1 if any run failed. `--llm` sets `ATC_USE_LLM=true`, so only the crews that are ready use the LLM.
+Each run writes its intermediate files to `output/evaluation/runs/<scenario>/run_<k>/`. The script writes `results.csv` (one row per run: route, conflicts, manoeuvres, approvals, retries, flagged conflicts, runtime, tokens, fallbacks, error) and `results.md` (summary per scenario, then the failed runs) to `--out`. The CSV is saved after each run, so Ctrl+C keeps the finished ones. It exits with 1 if any run failed.
+
+- **Safety check.** After each run the detector checks the plans and zones of the scenario again, with the approved manoeuvres of `04` applied. A run fails if any conflict is left that was not flagged for a human controller.
+- **LLM results.** `--llm` sets `ATC_USE_LLM=true`, so only the crews that are ready use the LLM. If a crew fails, code decides and the run goes on: the column *OK, LLM only* leaves those runs out, and the runs without any LLM call.
+- **Before committing results**, read the errors in both tables: API keys are hidden, but the repository is public.
 
 **Observability.** To inspect what each agent decided, which tool it called and with which arguments, enable CrewAI traces with `uv run crewai traces enable`; the run prints a link to its trace. Traces may contain prompts and outputs: check them before sharing a link.
 
