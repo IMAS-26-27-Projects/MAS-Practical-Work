@@ -23,7 +23,8 @@ rejected plans, the ids with a trajectory and the priority of each aircraft
 Analyst returns type, severity and order per
 conflict id (:class:`ConflictClassifications`); the Executive Controller returns the id of an
 option of ``ResolutionOptionsTool`` (:class:`ManoeuvreChoices`, turned into a
-:class:`Manoeuvre` by code); the ATC Supervisor returns a :class:`SupervisorReview` per
+:class:`Manoeuvre` by code); the Verification Officer returns the ids of the remaining
+conflicts (:class:`VerificationReport`); the ATC Supervisor returns a :class:`SupervisorReview` per
 conflict. No language model writes a number (checked by ``tests/test_models.py``).
 
 The field descriptions are read by the agents when these models are used as structured

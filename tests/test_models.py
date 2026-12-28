@@ -47,6 +47,7 @@ from atc_flow.models import (
     Trajectory,
     TrajectoryCheck,
     ValidationDecision,
+    VerificationReport,
     WindSample,
     ZoneConflict,
     conflict_id_for,
@@ -430,6 +431,7 @@ LLM_OUTPUTS = [
     ConflictClassifications,
     OptionsBrief,
     ManoeuvreChoices,
+    VerificationReport,
     SupervisorReviews,
 ]
 

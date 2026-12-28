@@ -5,10 +5,10 @@ of the previous attempt), applies all the manoeuvres together and runs the detec
 
 A manoeuvre is responsible for:
 
-* every conflict of the aircraft it moves;
-* every new conflict of other aircraft that disappears without it. For example, at an airport
-  with reduced capacity a delayed arrival can put another arrival over the limit. If it is not
-  clear which manoeuvre caused it, all of them are.
+* every conflict of ``02`` that is still there and has the aircraft it moves;
+* every new conflict that disappears without it, also between other aircraft. For example, at an
+  airport with reduced capacity a delayed arrival can put another arrival over the limit. If no
+  manoeuvre alone explains it, the ones that move its aircraft are responsible, or all of them.
 
 The tools of the crew are the ones of Surveillance (``conflict_detection`` and
 ``conflict_severity``), applied to the modified plans. They take no arguments: code gives them the
@@ -109,20 +109,18 @@ def load_validation_case(output_dir: str | Path) -> ValidationCase:
 
     after = conflicts_after(moved)
     known = {c.conflict_id for c in surveillance.conflicts}
-    responsible: dict[str, set[str]] = {}
-    for conflict in after:
-        movers = moved.keys() & set(conflict.aircraft)
-        if not movers and conflict.conflict_id not in known:
-            movers = {
-                aircraft_id
-                for aircraft_id in moved
-                if conflict.conflict_id
-                not in {
-                    c.conflict_id
-                    for c in conflicts_after({a: p for a, p in moved.items() if a != aircraft_id})
-                }
-            } or set(moved)
-        responsible[conflict.conflict_id] = set(movers)
+    responsible = {c.conflict_id: moved.keys() & set(c.aircraft) for c in after}
+    if new := responsible.keys() - known:
+        without = {
+            aircraft_id: {
+                c.conflict_id
+                for c in conflicts_after({a: p for a, p in moved.items() if a != aircraft_id})
+            }
+            for aircraft_id in moved
+        }
+        for conflict_id in new:
+            causes = {a for a, left in without.items() if conflict_id not in left}
+            responsible[conflict_id] = causes or responsible[conflict_id] or set(moved)
 
     attempts, kept = _previous_attempt(folder, tactical)
     return ValidationCase(

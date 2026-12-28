@@ -216,6 +216,25 @@ def test_a_manoeuvre_is_responsible_for_a_conflict_between_other_flights(tmp_pat
     output = case.output(main.review_manoeuvres(case.tactical, case.remaining))
     assert output.rejected_conflict_ids == [conflict.conflict_id]
 
+    # AC3 also climbs, for another reason: the delay of AC2 is still the cause, not the climb.
+    file = tmp_path / TACTICAL_RESOLUTION_FILE
+    (delay,) = read_output(file, TacticalOutput).manoeuvres
+    own = data.flight_plans[2]
+    climb = Manoeuvre(
+        aircraft_id="AC3",
+        type="level_change",
+        new_cruise_altitude_ft=own.cruise_altitude_ft + 2000,
+        modified_flight_plan=own.model_copy(
+            update={"cruise_altitude_ft": own.cruise_altitude_ft + 2000}
+        ),
+        conflict_id="AC3-AC4@1",
+        rationale="r",
+    )
+    write_output(file, TacticalOutput(manoeuvres=[delay, climb]))
+    remaining = load_validation_case(tmp_path).remaining
+    assert [c.aircraft for c in remaining[conflict.conflict_id]] == [["AC3"]]
+    assert remaining["AC3-AC4@1"] == []
+
 
 def test_an_old_04_is_ignored_on_the_first_attempt(safe):
     write_output(safe / SAFETY_VALIDATION_FILE, SafetyValidationOutput(iteration=2))
