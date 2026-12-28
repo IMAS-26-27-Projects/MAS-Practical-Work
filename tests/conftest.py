@@ -8,9 +8,15 @@ from crewai.llms.providers.openai.completion import OpenAICompletion
 
 from atc_flow import main
 from atc_flow.crews.surveillance_crew.surveillance_crew import run_surveillance
-from atc_flow.models import DATA_MANAGEMENT_FILE, TACTICAL_RESOLUTION_FILE, write_output
+from atc_flow.models import (
+    DATA_MANAGEMENT_FILE,
+    SAFETY_VALIDATION_FILE,
+    TACTICAL_RESOLUTION_FILE,
+    write_output,
+)
 from atc_flow.tools.data_management import prepare_scenario
 from atc_flow.tools.manoeuvres import best_manoeuvres, load_situation, tactical_output
+from atc_flow.tools.validation import load_validation_case
 
 
 @pytest.fixture(autouse=True)
@@ -67,3 +73,16 @@ def tactical_by_code(monkeypatch):
         return output
 
     monkeypatch.setattr(main, "run_tactical_crew", by_code)
+
+
+@pytest.fixture
+def safety_by_code(monkeypatch):
+    """With ATC_USE_LLM=true, the flow does not run the Safety Validation crew."""
+
+    def by_code(folder):
+        case = load_validation_case(folder)
+        output = case.output(main.review_manoeuvres(case.tactical, case.remaining))
+        write_output(Path(folder) / SAFETY_VALIDATION_FILE, output)
+        return output
+
+    monkeypatch.setattr(main, "run_safety_crew", by_code)

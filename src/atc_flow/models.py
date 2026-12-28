@@ -666,6 +666,25 @@ class TacticalOutput(BaseModel):
 # --------------------------------------------------------------------------- 04 validation
 
 
+class ManoeuvreVerification(BaseModel):
+    """What the Verification Officer found after applying one manoeuvre, by id."""
+
+    conflict_id: str = Field(description="Conflict that the manoeuvre should solve")
+    remaining_conflicts: list[str] = Field(
+        default_factory=list, description="Ids of the conflicts that remain because of it"
+    )
+    notes: str = Field("", description="One short line about what remains")
+
+
+class VerificationReport(BaseModel):
+    """Output of the Verification Officer, passed to the ATC Supervisor inside the Safety
+    Validation crew (it is not an intermediate file)."""
+
+    checks: list[ManoeuvreVerification] = Field(
+        default_factory=list, description="One entry per manoeuvre of 03"
+    )
+
+
 class SupervisorReview(BaseModel):
     """Judgement of the ATC Supervisor on one manoeuvre.
 

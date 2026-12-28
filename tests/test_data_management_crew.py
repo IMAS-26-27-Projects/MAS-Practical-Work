@@ -324,7 +324,7 @@ def test_without_atc_use_llm_the_flow_does_not_call_the_crew(tmp_path, monkeypat
     assert flow.state.routes == [CONFLICTS, ALL_APPROVED]
 
 
-@pytest.mark.usefixtures("surveillance_by_code", "tactical_by_code")
+@pytest.mark.usefixtures("surveillance_by_code", "tactical_by_code", "safety_by_code")
 def test_with_atc_use_llm_the_flow_runs_the_crew(mixed, tmp_path, monkeypatch, scripted):
     monkeypatch.setenv("ATC_USE_LLM", "true")
     llms = scripted(with_tool_calls(prepare_scenario(mixed)))
@@ -336,7 +336,7 @@ def test_with_atc_use_llm_the_flow_runs_the_crew(mixed, tmp_path, monkeypatch, s
     assert decision.manoeuvre.aircraft_id == "AC1"  # AC2 is the ambulance
 
 
-@pytest.mark.usefixtures("surveillance_by_code", "tactical_by_code")
+@pytest.mark.usefixtures("surveillance_by_code", "tactical_by_code", "safety_by_code")
 def test_if_the_llm_fails_the_flow_goes_on_and_says_so(mixed, tmp_path, monkeypatch, caplog):
     def fail(*args):
         raise ConnectionError("LLM unreachable\nsecond line")

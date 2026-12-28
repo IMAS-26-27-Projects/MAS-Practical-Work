@@ -217,6 +217,12 @@ uv run python -c "from atc_flow.crews.data_management_crew import run_data_manag
 uv run python -c "from atc_flow.crews.tactical_resolution_crew import run_tactical_crew as run; run('output/02_surveillance.json')"
 ```
 
+Safety Validation works in the same way: it reads the files of the folder and writes `04_safety_validation.json`:
+
+```bash
+uv run python -c "from atc_flow.crews.safety_validation_crew import run_safety_crew as run; run('output')"
+```
+
 **Plot the flow**
 
 ```bash
