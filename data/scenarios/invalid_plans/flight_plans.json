@@ -1,0 +1,7 @@
+[
+  {"aircraft_id": "AC1", "route": ["LEBL", "WP1", "WP2", "LEPA"], "departure_time_s": 0, "cruise_altitude_ft": 30000},
+  {"aircraft_id": "AC2", "route": ["LEPA", "WP2", "WP1", "LEBL"], "departure_time_s": 0, "cruise_altitude_ft": 32000},
+  {"aircraft_id": "AC3", "route": ["LEBL", "WP1", "WP9", "LEPA"], "departure_time_s": 0, "cruise_altitude_ft": 34000},
+  {"aircraft_id": "AC4", "route": ["LEBL", "LEIB"], "departure_time_s": 0, "cruise_altitude_ft": 34000},
+  {"aircraft_id": "AC99", "route": ["LEBL", "WP1", "WP2", "LEPA"], "departure_time_s": 0, "cruise_altitude_ft": 36000}
+]
