@@ -27,7 +27,12 @@ from atc_flow.models import (
     TrajectoryCheck,
     read_output,
 )
-from atc_flow.tools.data_management import prepare_scenario
+from atc_flow.tools.data_management import (
+    PriorityRulesTool,
+    ScenarioLoaderTool,
+    TrajectoryTool,
+    prepare_scenario,
+)
 
 SCENARIOS = Path(__file__).resolve().parents[1] / "data" / "scenarios"
 
@@ -258,6 +263,17 @@ def test_an_answer_without_the_tool_is_rejected(mixed, tmp_path, scripted, role)
     assert f"call the {TOOLS[role]} tool" in llms[role].prompts[1]
 
 
+def test_a_failed_call_does_not_count_as_using_the_tool(mixed, tmp_path):
+    for tool_class in (ScenarioLoaderTool, TrajectoryTool, PriorityRulesTool):
+        broken = tool_class(scenario_dir=str(tmp_path / "missing"))
+        with pytest.raises(FileNotFoundError):
+            broken.run()
+        assert not broken.used
+        working = tool_class(scenario_dir=str(mixed))
+        working.run()
+        assert working.used
+
+
 def test_a_correction_does_not_need_the_tool_again(mixed, tmp_path, scripted):
     answers = with_tool_calls(prepare_scenario(mixed))
     answers["Trajectory Planner"].insert(1, final(TrajectoryCheck(aircraft_ids=["AC1"])))
@@ -335,6 +351,14 @@ def test_if_the_llm_fails_the_flow_goes_on_and_says_so(mixed, tmp_path, monkeypa
     assert written == prepare_scenario(mixed)
     report = (tmp_path / "out" / "report.md").read_text()
     assert f"- LLM failed, decided by code: {step}\n" in report
+
+
+def test_a_wrong_scenario_folder_is_not_blamed_on_the_crew(tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv("ATC_USE_LLM", "true")
+    monkeypatch.setattr(main, "run_data_management_crew", lambda *args: pytest.fail("crew called"))
+    with pytest.raises(FileNotFoundError, match="is missing"):
+        run(tmp_path / "missing", tmp_path / "out")
+    assert "Crew failed" not in caplog.text
 
 
 # --------------------------------------------------------------------------- with the real LLM

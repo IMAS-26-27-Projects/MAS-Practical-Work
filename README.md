@@ -133,7 +133,7 @@ The full design is documented in the Task 1 report. The code is being built in t
 - Python 3.10-3.13 and [uv](https://docs.astral.sh/uv/).
 - To run the agents, one of:
   - [Ollama](https://ollama.com) with the model used in the course labs (`qwen3.5:4b`), or
-  - the department LLM at `ia.deim.urv.cat`, reachable through the URV VPN (`scripts/vpn.sh`, needs `openfortivpn`).
+  - the department LLM at `ia.deim.urv.cat`, reachable through the URV VPN (`scripts/vpn.sh` on Linux, `scripts/vpn_mac.sh` on a Mac; both need `openfortivpn`).
 
 The CI and the default test suite need **no LLM**.
 
@@ -162,7 +162,7 @@ Every crew obtains its LLM through `get_llm()` (`src/atc_flow/llm.py`), so you c
 | `ATC_SCENARIO` | Scenario folder used by `crewai run` | `data/scenarios/sample_conflict` |
 | `ATC_OUTPUT` | Folder for the intermediate files and the report | `output` |
 | `ATC_USE_LLM` | `true` runs the crews that are ready; otherwise each step runs its deterministic placeholder (no LLM, as in CI) | `false` |
-| `VPN_USER` | URV username for `scripts/vpn.sh` (never commit) | empty |
+| `VPN_USER` | URV username for `scripts/vpn.sh` and `scripts/vpn_mac.sh` (never commit) | empty |
 
 **Switching between LLM backends**
 
@@ -173,7 +173,7 @@ Every crew obtains its LLM through `get_llm()` (`src/atc_flow/llm.py`), so you c
    API_BASE=http://localhost:11434
    ```
 2. **Department LLM (`ia.deim.urv.cat`, through the URV VPN):**
-   - Connect directly to the URV network or to the URV VPN at `https://accesremot.urv.cat/ESTUDIANTS` using FortiClient ([URV VPN manual](https://www.urv.cat/html/sritic/seguretat/Manual_Instalacio_i_config_VPN_client_Linux.pdf)) or `openfortivpn` via `scripts/vpn.sh` (set `VPN_USER=<your-urv-username>` in `.env`).
+   - Connect directly to the URV network or to the URV VPN at `https://accesremot.urv.cat/ESTUDIANTS` using FortiClient ([URV VPN manual](https://www.urv.cat/html/sritic/seguretat/Manual_Instalacio_i_config_VPN_client_Linux.pdf)) or `openfortivpn` via `scripts/vpn.sh` (Linux) or `scripts/vpn_mac.sh` (Mac) (set `VPN_USER=<your-urv-username>` in `.env`).
    - Comment out Option 1 in `.env`, uncomment Option 2, and paste your API key from the Campus Virtual (*LLM API* task). Keep quotes around `MODEL` because of the spaces:
    ```dotenv
    MODEL="openai/Fast (Qwen3.6-35B-A3B)"
@@ -373,7 +373,8 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 │   ├── check_llm.py                LLM connectivity check against .env
 │   ├── fetch_weather.py            one-shot Open-Meteo snapshot downloader
 │   ├── setup_board.sh              issues and project board
-│   └── vpn.sh                      URV VPN, to reach the department LLM
+│   ├── vpn.sh                      URV VPN on Linux, to reach the department LLM
+│   └── vpn_mac.sh                  the same on a Mac
 ├── docs/
 │   ├── task1/                      Task 1 report (LaTeX) and outline
 │   ├── task2/                      Task 2 delivery: flow plot and how to build the ZIP

@@ -216,7 +216,7 @@ class ScenarioTool(BaseTool):
     scenario_dir: str = ""
     """Folder of the scenario, set by code."""
     used: bool = False
-    """True once the agent has called the tool; the guardrails of the crew require it."""
+    """True once a call has worked; the guardrails of the crew require it."""
 
 
 class ScenarioLoaderTool(ScenarioTool):
@@ -229,8 +229,9 @@ class ScenarioLoaderTool(ScenarioTool):
     )
 
     def _run(self) -> str:
+        scenario = load_scenario(self.scenario_dir)
         self.used = True
-        return load_scenario(self.scenario_dir).model_dump_json(indent=2)
+        return scenario.model_dump_json(indent=2)
 
 
 class TrajectoryTool(ScenarioTool):
@@ -242,8 +243,8 @@ class TrajectoryTool(ScenarioTool):
     )
 
     def _run(self) -> str:
-        self.used = True
         trajectories = build_trajectories(load_scenario(self.scenario_dir))
+        self.used = True
         return TypeAdapter(list[Trajectory]).dump_json(trajectories, indent=2).decode()
 
 
@@ -257,6 +258,6 @@ class PriorityRulesTool(ScenarioTool):
     )
 
     def _run(self) -> str:
-        self.used = True
         priorities = assign_priorities(load_scenario(self.scenario_dir).aircraft)
+        self.used = True
         return TypeAdapter(list[AircraftPriority]).dump_json(priorities, indent=2).decode()

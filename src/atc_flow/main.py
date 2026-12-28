@@ -147,9 +147,11 @@ class ATCFlow(Flow[ATCState]):
 
         Both ways write the same 01: the guardrails only accept answers that match the tools.
         """
+        # Before the crew: an error in the input files stops the flow and is not blamed on the LLM.
+        by_code = prepare_scenario(self.state.scenario_dir)
         self.state.data = self._data_management_crew() if llm_enabled() else None
         if self.state.data is None:
-            self.state.data = prepare_scenario(self.state.scenario_dir)
+            self.state.data = by_code
             write_output(self._path(DATA_MANAGEMENT_FILE), self.state.data)
 
     def _data_management_crew(self) -> DataManagementOutput | None:
