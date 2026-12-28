@@ -1,3 +1,3 @@
-from .safety_validation_crew import SafetyValidationCrew
+from .safety_validation_crew import SafetyValidationCrew, run_safety_crew
 
-__all__ = ["SafetyValidationCrew"]
+__all__ = ["SafetyValidationCrew", "run_safety_crew"]

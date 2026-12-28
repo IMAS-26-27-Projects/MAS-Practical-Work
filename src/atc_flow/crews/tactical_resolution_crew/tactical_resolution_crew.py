@@ -25,7 +25,12 @@ from crewai import Agent, Crew, Process, Task
 from crewai.agents.agent_builder.base_agent import BaseAgent
 from crewai.project import CrewBase, agent, crew, task
 
-from atc_flow.crews.guardrails import GUARDRAIL_RETRIES, make_guardrail, parse_answer
+from atc_flow.crews.guardrails import (
+    GUARDRAIL_RETRIES,
+    check_ids,
+    make_guardrail,
+    parse_answer,
+)
 from atc_flow.llm import get_llm
 from atc_flow.models import (
     TACTICAL_RESOLUTION_FILE,
@@ -55,14 +60,9 @@ IDS_IN_MESSAGE = 5
 
 def _check_ids(ids: list[str], options: ResolutionOptions) -> list[str]:
     """Every conflict with options once, and no unknown conflict."""
-    known = {entry.conflict_id for entry in options.conflicts}
+    known = [entry.conflict_id for entry in options.conflicts]
     needed = [entry.conflict_id for entry in options.conflicts if entry.options]
-    found = {
-        "missing conflicts": [i for i in needed if i not in ids],
-        "unknown conflicts": sorted(set(ids) - known),
-        "repeated conflicts": sorted({i for i in ids if ids.count(i) > 1}),
-    }
-    return [f"{what}: {', '.join(which)}" for what, which in found.items() if which]
+    return check_ids(ids, needed, known)
 
 
 def _check_option(conflict_id: str, option_id: str, options: ResolutionOptions) -> list[str]:

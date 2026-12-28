@@ -286,12 +286,14 @@ def test_fallbacks_are_recorded_and_not_counted_as_llm_results(tmp_path, monkeyp
     monkeypatch.setattr(main, "run_data_management_crew", fail)
     monkeypatch.setattr(main, "run_surveillance", surveillance_fallback)
     monkeypatch.setattr(main, "run_tactical_crew", fail)
+    monkeypatch.setattr(main, "run_safety_crew", fail)
     [result] = evaluate([SCENARIOS / "sample_conflict"], 1, tmp_path, use_llm=True)
     assert result.status == "ok"
     assert result.llm and result.llm_calls == 0 and not result.llm_only
     assert result.fallbacks.split(" | ") == [
         "data_management: ConnectionError: LLM unreachable",
         "tactical_resolution, attempt 1: ConnectionError: LLM unreachable",
+        "safety_validation, attempt 1: ConnectionError: LLM unreachable",
         "surveillance: ConnectionError: down",
     ]
 

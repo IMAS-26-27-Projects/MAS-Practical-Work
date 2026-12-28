@@ -13,10 +13,10 @@ Each step is a deterministic placeholder (marked ``TODO(crew)``) until its crew 
 (#43-#48) replaces it with the crew kickoff. A step whose crew is ready runs the crew only when
 ``ATC_USE_LLM=true``; otherwise it keeps the deterministic code, so the flow runs end to end
 without an LLM (CI), the routers decide on real data and ``crewai flow plot`` draws the whole
-design. Ready: Data Management (#43), Surveillance & Conflict (#45) and Tactical Resolution (#46).
-If the LLM fails, the step uses the deterministic code and says so in the report: Surveillance
-records it in ``02``, the others in ``state.fallback_steps``. Every step reads and writes its
-intermediate file in ``output/`` with the models of ``models.py``.
+design. Ready: Data Management (#43), Surveillance & Conflict (#45), Tactical Resolution (#46) and
+Safety Validation (#47). If the LLM fails, the step uses the deterministic code and says so in the
+report: Surveillance records it in ``02``, the others in ``state.fallback_steps``. Every step reads
+and writes its intermediate file in ``output/`` with the models of ``models.py``.
 
 Tactical Resolution reads only ``02`` on the first attempt and only ``04`` on a retry; both
 files are self-contained (#32). The iteration counter lives in the flow state, so no agent can
@@ -34,12 +34,15 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypeVar
 
 from crewai.flow import Flow, listen, or_, router, start
 from pydantic import BaseModel, Field
 
 from atc_flow.crews.data_management_crew import run_data_management_crew
+from atc_flow.crews.safety_validation_crew import run_safety_crew
 from atc_flow.crews.surveillance_crew.surveillance_crew import run_surveillance
 from atc_flow.crews.tactical_resolution_crew import run_tactical_crew
 from atc_flow.llm import llm_enabled
@@ -58,16 +61,11 @@ from atc_flow.models import (
     SupervisorReviews,
     SurveillanceOutput,
     TacticalOutput,
-    UnsolvedConflict,
-    ValidationDecision,
     write_output,
-)
-from atc_flow.tools.conflict_detection import (
-    load_airspace_graph,
 )
 from atc_flow.tools.data_management import prepare_scenario
 from atc_flow.tools.manoeuvres import best_manoeuvres, load_situation, tactical_output
-from atc_flow.tools.severity import classify_conflicts, detect_with_context
+from atc_flow.tools.validation import load_validation_case
 
 DEFAULT_SCENARIO = "data/scenarios/sample_conflict"
 
@@ -85,6 +83,8 @@ MAX_RETRIES = 2
 """Times the flow may go back to Tactical Resolution; at most MAX_RETRIES + 1 attempts."""
 
 logger = logging.getLogger(__name__)
+
+OutputT = TypeVar("OutputT", bound=BaseModel)
 
 
 class ATCState(BaseModel):
@@ -112,7 +112,7 @@ class ATCState(BaseModel):
 def review_manoeuvres(
     tactical: TacticalOutput, remaining: dict[str, list[ClassifiedConflict]]
 ) -> SupervisorReviews:
-    """TODO(crew): ATC Supervisor. Reject a manoeuvre if its aircraft is still in conflict.
+    """The supervisor without an LLM: reject a manoeuvre if it leaves a conflict.
 
     Module-level so that the tests can force rejections.
     """
@@ -124,7 +124,7 @@ def review_manoeuvres(
                 SupervisorReview(
                     conflict_id=manoeuvre.conflict_id,
                     decision="rejected",
-                    reason=f"{manoeuvre.aircraft_id} still in conflict: "
+                    reason=f"{manoeuvre.aircraft_id} leaves conflicts: "
                     + ", ".join(c.conflict_id for c in left),
                     suggestion="Try another level or a reroute",
                 )
@@ -138,9 +138,6 @@ class ATCFlow(Flow[ATCState]):
     def _path(self, name: str) -> Path:
         return Path(self.state.output_dir) / name
 
-    def _graph(self):
-        return load_airspace_graph(Path(self.state.data.scenario_dir) / "airspace.graphml")
-
     @start()
     def data_management(self):
         """Data Management Crew (#43), or the functions of its tools without an LLM.
@@ -149,25 +146,33 @@ class ATCFlow(Flow[ATCState]):
         """
         # Before the crew: an error in the input files stops the flow and is not blamed on the LLM.
         by_code = prepare_scenario(self.state.scenario_dir)
-        self.state.data = self._data_management_crew() if llm_enabled() else None
+        self.state.data = (
+            self._run_crew(
+                "data_management",
+                lambda: run_data_management_crew(self.state.scenario_dir, self.state.output_dir),
+            )
+            if llm_enabled()
+            else None
+        )
         if self.state.data is None:
             self.state.data = by_code
             write_output(self._path(DATA_MANAGEMENT_FILE), self.state.data)
 
-    def _data_management_crew(self) -> DataManagementOutput | None:
-        """The crew's 01, or None if the LLM failed."""
+    def _run_crew(self, step: str, run: Callable[[], OutputT]) -> OutputT | None:
+        """The output of a crew, or None if the LLM failed: code then decides instead, and the
+        report says so."""
         try:
-            return run_data_management_crew(self.state.scenario_dir, self.state.output_dir)
+            return run()
         except Exception as error:  # connection, timeout or guardrail retries used up
-            self._record_fallback("data_management", error)
+            logger.warning("Crew failed, code decides instead. %s: %s", step, error)
+            # Only the first line: some errors have many and would break the list of the report.
+            summary = (str(error).strip().splitlines() or [""])[0]
+            self.state.fallback_steps.append(f"{step}: {type(error).__name__}: {summary}")
             return None
 
-    def _record_fallback(self, step: str, error: Exception) -> None:
-        """Log that code decides instead of the crew, and keep it for the report."""
-        logger.warning("Crew failed, code decides instead. %s: %s", step, error)
-        # Only the first line: some errors have many and would break the list of the report.
-        summary = (str(error).strip().splitlines() or [""])[0]
-        self.state.fallback_steps.append(f"{step}: {type(error).__name__}: {summary}")
+    @property
+    def _attempt(self) -> str:
+        return f"attempt {self.state.iteration + 1}"
 
     @listen(data_management)
     def airspace_constraints(self):
@@ -208,70 +213,35 @@ class ATCFlow(Flow[ATCState]):
         first = self.state.iteration == 0
         source = self._path(SURVEILLANCE_FILE if first else SAFETY_VALIDATION_FILE)
         self.state.tactical_inputs.append(source.name)
-        self.state.tactical = self._tactical_crew(source) if llm_enabled() else None
+        self.state.tactical = (
+            self._run_crew(
+                f"tactical_resolution, {self._attempt}", lambda: run_tactical_crew(source)
+            )
+            if llm_enabled()
+            else None
+        )
         if self.state.tactical is None:
             self.state.tactical = tactical_output(source, best_manoeuvres(load_situation(source)))
             write_output(self._path(TACTICAL_RESOLUTION_FILE), self.state.tactical)
 
-    def _tactical_crew(self, source: Path) -> TacticalOutput | None:
-        """The crew's 03, or None if the LLM failed: the flow then decides without it."""
-        try:
-            return run_tactical_crew(source)
-        except Exception as error:  # connection, timeout or guardrail retries used up
-            self._record_fallback(f"tactical_resolution, attempt {self.state.iteration + 1}", error)
-            return None
-
     @listen(tactical_resolution)
     def safety_validation(self):
-        """TODO(crew): Safety Validation Crew.
+        """Safety Validation Crew (#47), or the rule of :func:`review_manoeuvres` without an LLM.
 
-        VO: run the detector on the modified plans (already the real detector). SUP: review
-        each manoeuvre (placeholder rule). Code merges the reviews with the detector result and
-        the conflicts of 02, so 04 is self-contained for a retry (#32).
+        The detector runs on the modified plans in both cases (``ValidationCase``). Code merges
+        the reviews with its result and the conflicts of 02, so 04 is self-contained for a retry
+        (#32).
         """
-        data, tactical = self.state.data, self.state.tactical
-        plans = {p.aircraft_id: p for p in data.flight_plans}
-        for manoeuvre in tactical.manoeuvres:
-            # One plan per aircraft is guaranteed by TacticalOutput, so nothing is overwritten.
-            plans[manoeuvre.aircraft_id] = manoeuvre.modified_flight_plan
-        # Remaining conflicts with their context, also the new ones that are not in 02.
-        constraints, graph = self.state.constraints, self._graph()
-        after = detect_with_context(data, constraints, graph, list(plans.values()))
-        after = after.with_classifications(classify_conflicts(after, graph, constraints.zones))
-        remaining = {
-            m.conflict_id: [c for c in after.conflicts if m.aircraft_id in c.aircraft]
-            for m in tactical.manoeuvres
-        }
-        reviews = review_manoeuvres(tactical, remaining)
-        manoeuvres = {m.conflict_id: m for m in tactical.manoeuvres}
-        conflicts = {c.conflict_id: c for c in self.state.surveillance.conflicts}
-        # History of rejected attempts, so a retry never proposes them again and the report can
-        # explain a conflict that ran out of options.
-        previous = self.state.validation
-        earlier = {}
-        if previous is not None:
-            earlier = {
-                d.conflict_id: d.attempts_so_far(previous.iteration) for d in previous.decisions
-            } | {u.conflict_id: u.earlier_attempts for u in previous.unsolved}
-        self.state.validation = SafetyValidationOutput(
-            iteration=self.state.iteration,
-            decisions=[
-                ValidationDecision.from_review(
-                    review,
-                    manoeuvres[review.conflict_id],
-                    remaining[review.conflict_id],
-                    conflicts[review.conflict_id],
-                    earlier.get(review.conflict_id, []),
-                )
-                for review in reviews.reviews
-            ],
-            unsolved=[
-                UnsolvedConflict(conflict=conflict, earlier_attempts=earlier.get(conflict_id, []))
-                for conflict_id, conflict in conflicts.items()
-                if conflict_id not in manoeuvres
-            ],
+        folder = self.state.output_dir
+        self.state.validation = (
+            self._run_crew(f"safety_validation, {self._attempt}", lambda: run_safety_crew(folder))
+            if llm_enabled()
+            else None
         )
-        write_output(self._path(SAFETY_VALIDATION_FILE), self.state.validation)
+        if self.state.validation is None:
+            case = load_validation_case(folder)
+            self.state.validation = case.output(review_manoeuvres(case.tactical, case.remaining))
+            write_output(self._path(SAFETY_VALIDATION_FILE), self.state.validation)
 
     @router(safety_validation, emit=[ALL_APPROVED, RETRY, FLAGGED])
     def route_on_validation(self) -> str:

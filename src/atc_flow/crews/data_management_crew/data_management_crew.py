@@ -19,7 +19,7 @@ from crewai.agents.agent_builder.base_agent import BaseAgent
 from crewai.project import CrewBase, agent, crew, task
 from crewai.tasks.conditional_task import ConditionalTask
 
-from atc_flow.crews.guardrails import GUARDRAIL_RETRIES, make_guardrail
+from atc_flow.crews.guardrails import GUARDRAIL_RETRIES, make_guardrail, require_tool
 from atc_flow.llm import get_llm
 from atc_flow.models import (
     DATA_MANAGEMENT_FILE,
@@ -105,15 +105,10 @@ class DataManagementCrew:
         The agent must have called its tool: with the real model, the Trajectory Planner copied the
         list of the Flight Data Assistant instead.
         """
-
-        def check_with_tool(answer, data):
-            if not tool.used:
-                return [f"call the {tool.name} tool and answer with its result"]
-            return check(answer, data)
-
+        check = require_tool(tool, check)
         return {
             "output_pydantic": model,
-            "guardrail": make_guardrail(model, check_with_tool, self.data) if self.data else None,
+            "guardrail": make_guardrail(model, check, self.data) if self.data else None,
             "guardrail_max_retries": GUARDRAIL_RETRIES,
         }
 
