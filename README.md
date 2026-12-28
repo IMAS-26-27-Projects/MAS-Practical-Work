@@ -106,7 +106,7 @@ Both routers are plain Python functions of the flow, not agents:
 - **Router 1** goes to Tactical Resolution if `02_surveillance.json` contains at least one conflict; otherwise straight to Reporting.
 - **Router 2** goes to Reporting when every manoeuvre is approved. Otherwise it sends **only the rejected conflicts** back to Tactical Resolution with the supervisor's feedback, at most twice (`MAX_RETRIES = 2`). A conflict still rejected after that is reported as *requires human controller*, together with the last manoeuvre and the reason it was rejected.
 
-**Worked example** (`sample_conflict`): AC1 and AC2 fly the same airway in opposite directions at FL300. The detector finds a head-on conflict at t = 112.5 s, Router 1 sends it to Tactical, the Executive Controller climbs AC2 to FL320, the Verification Officer finds no remaining conflict (2000 ft vertical), the supervisor approves, and the report reads *"AC2, climb to flight level 320, due traffic"*.
+**Worked example** (`sample_conflict`): AC1 and AC2 fly the same airway in opposite directions at FL300. The detector finds a head-on conflict at t = 112.5 s, Router 1 sends it to Tactical, the Executive Controller climbs AC1 to FL320, the Verification Officer finds no remaining conflict (2000 ft vertical), the supervisor approves, and the report reads *"AC1, climb to flight level 320, due traffic"*.
 
 ## Project status and roadmap
 
@@ -133,7 +133,7 @@ The full design is documented in the Task 1 report. The code is being built in t
 - Python 3.10-3.13 and [uv](https://docs.astral.sh/uv/).
 - To run the agents, one of:
   - [Ollama](https://ollama.com) with the model used in the course labs (`qwen3.5:4b`), or
-  - the department LLM at `ia.deim.urv.cat`, reachable through the URV VPN (`scripts/vpn.sh`, needs `openfortivpn`).
+  - the department LLM at `ia.deim.urv.cat`, reachable through the URV VPN (`scripts/vpn.sh` on Linux, `scripts/vpn_mac.sh` on a Mac; both need `openfortivpn`).
 
 The CI and the default test suite need **no LLM**.
 
@@ -158,9 +158,11 @@ Every crew obtains its LLM through `get_llm()` (`src/atc_flow/llm.py`), so you c
 | `OPENAI_BASE_URL` | Endpoint URL for the department LLM (`https://ia.deim.urv.cat:4000/v1`) | empty |
 | `OPENAI_API_KEY` | API key for the department LLM (`ia.deim.urv.cat`) | empty |
 | `LLM_TEMPERATURE` | Sampling temperature passed to `crewai.LLM` | `0.2` |
+| `LLM_TIMEOUT_S` | Seconds to wait for one answer of the LLM before the call fails | `120` |
 | `ATC_SCENARIO` | Scenario folder used by `crewai run` | `data/scenarios/sample_conflict` |
 | `ATC_OUTPUT` | Folder for the intermediate files and the report | `output` |
-| `VPN_USER` | URV username for `scripts/vpn.sh` (never commit) | empty |
+| `ATC_USE_LLM` | `true` runs the crews that are ready; otherwise each step runs its deterministic placeholder (no LLM, as in CI) | `false` |
+| `VPN_USER` | URV username for `scripts/vpn.sh` and `scripts/vpn_mac.sh` (never commit) | empty |
 
 **Switching between LLM backends**
 
@@ -171,7 +173,7 @@ Every crew obtains its LLM through `get_llm()` (`src/atc_flow/llm.py`), so you c
    API_BASE=http://localhost:11434
    ```
 2. **Department LLM (`ia.deim.urv.cat`, through the URV VPN):**
-   - Connect directly to the URV network or to the URV VPN at `https://accesremot.urv.cat/ESTUDIANTS` using FortiClient ([URV VPN manual](https://www.urv.cat/html/sritic/seguretat/Manual_Instalacio_i_config_VPN_client_Linux.pdf)) or `openfortivpn` via `scripts/vpn.sh` (set `VPN_USER=<your-urv-username>` in `.env`).
+   - Connect directly to the URV network or to the URV VPN at `https://accesremot.urv.cat/ESTUDIANTS` using FortiClient ([URV VPN manual](https://www.urv.cat/html/sritic/seguretat/Manual_Instalacio_i_config_VPN_client_Linux.pdf)) or `openfortivpn` via `scripts/vpn.sh` (Linux) or `scripts/vpn_mac.sh` (Mac) (set `VPN_USER=<your-urv-username>` in `.env`).
    - Comment out Option 1 in `.env`, uncomment Option 2, and paste your API key from the Campus Virtual (*LLM API* task). Keep quotes around `MODEL` because of the spaces:
    ```dotenv
    MODEL="openai/Fast (Qwen3.6-35B-A3B)"
@@ -201,6 +203,25 @@ ATC_SCENARIO=data/scenarios/sample_conflict_2 ATC_OUTPUT=output/c2 uv run kickof
 ```
 
 The intermediate files and `report.md` are written to `ATC_OUTPUT`.
+
+By default no LLM is called. To run the crews that are ready with the LLM of `.env`:
+
+```bash
+ATC_USE_LLM=true uv run crewai run
+```
+
+If the LLM fails, the step uses its deterministic code and the report says so. `02_surveillance.json` has `classified_by: "fallback"` and the error, and the report shows it. Some crews also run on their own. Data Management reads a scenario and writes `01_data_management.json` in the output folder; Tactical Resolution reads the files of an earlier run and writes `03_tactical_resolution.json` next to them:
+
+```bash
+uv run python -c "from atc_flow.crews.data_management_crew import run_data_management_crew as run; run('data/scenarios/sample_conflict', 'output')"
+uv run python -c "from atc_flow.crews.tactical_resolution_crew import run_tactical_crew as run; run('output/02_surveillance.json')"
+```
+
+Safety Validation works in the same way: it reads the files of the folder and writes `04_safety_validation.json`:
+
+```bash
+uv run python -c "from atc_flow.crews.safety_validation_crew import run_safety_crew as run; run('output')"
+```
 
 **Plot the flow**
 
@@ -238,6 +259,20 @@ for conflict in resolution_options(situation, per_type=3).conflicts:
 ```
 
 The agents use the same functions through `ResolutionOptionsTool` and `ManoeuvreSimulatorTool`. The limits and the ranking rule are documented in `src/atc_flow/tools/manoeuvres.py`.
+
+**Evaluate the flow on every scenario**
+
+```bash
+uv run python scripts/evaluate.py                                  # every scenario once, no LLM
+uv run python scripts/evaluate.py --runs 5 --llm                   # crews with the LLM of .env
+uv run python scripts/evaluate.py --runs 5 --llm --out docs/final/results
+```
+
+Each run writes its intermediate files to `output/evaluation/runs/<scenario>/run_<k>/`. The script writes `results.csv` (one row per run: route, conflicts, manoeuvres, approvals, retries, flagged conflicts, runtime, tokens, fallbacks, error) and `results.md` (summary per scenario, then the failed runs) to `--out`. The CSV is saved after each run, so Ctrl+C keeps the finished ones. It exits with 1 if any run failed.
+
+- **Safety check.** After each run the detector checks the plans and zones of the scenario again, with the approved manoeuvres of `04` applied. A run fails if any conflict is left that was not flagged for a human controller.
+- **LLM results.** `--llm` sets `ATC_USE_LLM=true`, so only the crews that are ready use the LLM. If a crew fails, code decides and the run goes on: the column *OK, LLM only* leaves those runs out, and the runs without any LLM call.
+- **Before committing results**, read the errors in both tables: API keys are hidden, but the repository is public.
 
 **Observability.** To inspect what each agent decided, which tool it called and with which arguments, enable CrewAI traces with `uv run crewai traces enable`; the run prints a link to its trace. Traces may contain prompts and outputs: check them before sharing a link.
 
@@ -338,6 +373,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 │   └── hazard_thresholds.yaml      weather hazard thresholds with aviation references
 ├── src/atc_flow/
 │   ├── main.py                     the flow, its state and the routers
+│   ├── evaluation.py               end-to-end evaluation: runs, safety check, results tables
 │   ├── llm.py                      shared get_llm() loader from .env
 │   ├── models.py                   Pydantic models of the intermediate files (the contract)
 │   ├── crews/                      one folder per crew: config/agents.yaml, config/tasks.yaml, <crew>.py
@@ -356,9 +392,11 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 ├── scripts/
 │   ├── bootstrap_github.sh         labels, milestones, branch protection
 │   ├── check_llm.py                LLM connectivity check against .env
+│   ├── evaluate.py                 runs the flow on every scenario N times, writes results.csv/md
 │   ├── fetch_weather.py            one-shot Open-Meteo snapshot downloader
 │   ├── setup_board.sh              issues and project board
-│   └── vpn.sh                      URV VPN, to reach the department LLM
+│   ├── vpn.sh                      URV VPN on Linux, to reach the department LLM
+│   └── vpn_mac.sh                  the same on a Mac
 ├── docs/
 │   ├── task1/                      Task 1 report (LaTeX) and outline
 │   ├── task2/                      Task 2 delivery: flow plot and how to build the ZIP

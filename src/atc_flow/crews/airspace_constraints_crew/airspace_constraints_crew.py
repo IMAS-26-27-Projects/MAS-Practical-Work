@@ -93,30 +93,30 @@ def validate_coverage_output(
     model = _parse_task_output(result, WeatherCoverageReport)
     if not isinstance(model, WeatherCoverageReport):
         return (False, "Output must be a valid WeatherCoverageReport JSON object.")
-    if scenario_dir is not None:
-        expected = check_weather_snapshot(scenario_dir)
-        if model.present != expected.present:
-            return (
-                False,
-                f"present must be {expected.present} (matches weather_snapshot tool).",
-            )
-        if model.grid_point_count != expected.grid_point_count:
-            return (
-                False,
-                f"grid_point_count must be {expected.grid_point_count}, "
-                f"got {model.grid_point_count}.",
-            )
-        if sorted(model.pressure_levels_hpa) != sorted(expected.pressure_levels_hpa):
-            return (
-                False,
-                f"pressure_levels_hpa must match tool output {expected.pressure_levels_hpa}.",
-            )
-        if len(model.coverage_gaps) != len(expected.coverage_gaps):
-            return (
-                False,
-                f"coverage_gaps must contain {len(expected.coverage_gaps)} item(s) "
-                f"(matches weather_snapshot tool), got {len(model.coverage_gaps)}.",
-            )
+    if not scenario_dir:
+        return (False, "scenario_dir is required to validate WeatherCoverageReport against tools.")
+    expected = check_weather_snapshot(scenario_dir)
+    if model.present != expected.present:
+        return (
+            False,
+            f"present must be {expected.present} (matches weather_snapshot tool).",
+        )
+    if model.grid_point_count != expected.grid_point_count:
+        return (
+            False,
+            f"grid_point_count must be {expected.grid_point_count}, got {model.grid_point_count}.",
+        )
+    if sorted(model.pressure_levels_hpa) != sorted(expected.pressure_levels_hpa):
+        return (
+            False,
+            f"pressure_levels_hpa must match tool output {expected.pressure_levels_hpa}.",
+        )
+    if len(model.coverage_gaps) != len(expected.coverage_gaps):
+        return (
+            False,
+            f"coverage_gaps must contain {len(expected.coverage_gaps)} item(s) "
+            f"(matches weather_snapshot tool), got {len(model.coverage_gaps)}.",
+        )
     return (True, model.model_dump_json())
 
 
@@ -127,17 +127,18 @@ def validate_hazard_review_output(
     model = _parse_task_output(result, WeatherHazardReview)
     if not isinstance(model, WeatherHazardReview):
         return (False, "Output must be a valid WeatherHazardReview JSON object.")
-    if scenario_dir is not None:
-        expected_ids = [z.zone_id for z in analyse_weather_hazards(scenario_dir).zones]
-        if sorted(model.zone_ids) != sorted(expected_ids):
-            return (
-                False,
-                f"zone_ids must match weather_hazards tool output {expected_ids}, "
-                f"got {model.zone_ids}.",
-            )
-        unknown = set(model.descriptions) - set(expected_ids)
-        if unknown:
-            return (False, f"descriptions contains unknown zone_ids: {sorted(unknown)}.")
+    if not scenario_dir:
+        return (False, "scenario_dir is required to validate WeatherHazardReview against tools.")
+    expected_ids = [z.zone_id for z in analyse_weather_hazards(scenario_dir).zones]
+    if sorted(model.zone_ids) != sorted(expected_ids):
+        return (
+            False,
+            f"zone_ids must match weather_hazards tool output {expected_ids}, "
+            f"got {model.zone_ids}.",
+        )
+    unknown = set(model.descriptions) - set(expected_ids)
+    if unknown:
+        return (False, f"descriptions contains unknown zone_ids: {sorted(unknown)}.")
     return (True, model.model_dump_json())
 
 
@@ -148,34 +149,38 @@ def validate_restrictions_output(
     model = _parse_task_output(result, AirspaceRestrictionsResult)
     if not isinstance(model, AirspaceRestrictionsResult):
         return (False, "Output must be a valid AirspaceRestrictionsResult JSON object.")
-    if scenario_dir is not None:
-        expected = build_airspace_restriction_zones(scenario_dir)
-        if [z.zone_id for z in sorted(model.zones, key=lambda z: z.zone_id)] != [
-            z.zone_id for z in expected
-        ]:
+    if not scenario_dir:
+        return (
+            False,
+            "scenario_dir is required to validate AirspaceRestrictionsResult against tools.",
+        )
+    expected = build_airspace_restriction_zones(scenario_dir)
+    if [z.zone_id for z in sorted(model.zones, key=lambda z: z.zone_id)] != [
+        z.zone_id for z in expected
+    ]:
+        return (
+            False,
+            f"zone_ids must match airspace_restrictions tool output "
+            f"{[z.zone_id for z in expected]}.",
+        )
+    by_id = {z.zone_id: z for z in expected}
+    for zone in model.zones:
+        ref = by_id[zone.zone_id]
+        if (
+            zone.type != ref.type
+            or zone.source != ref.source
+            or zone.geometry != ref.geometry
+            or zone.lower_fl != ref.lower_fl
+            or zone.upper_fl != ref.upper_fl
+            or zone.time_windows != ref.time_windows
+            or zone.affected_movements != ref.affected_movements
+            or zone.max_movements_per_hour != ref.max_movements_per_hour
+        ):
             return (
                 False,
-                f"zone_ids must match airspace_restrictions tool output "
-                f"{[z.zone_id for z in expected]}.",
+                f"Zone {zone.zone_id!r} values do not match airspace_restrictions tool output; "
+                "do not alter any numbers or geometry.",
             )
-        by_id = {z.zone_id: z for z in expected}
-        for zone in model.zones:
-            ref = by_id[zone.zone_id]
-            if (
-                zone.type != ref.type
-                or zone.source != ref.source
-                or zone.geometry != ref.geometry
-                or zone.lower_fl != ref.lower_fl
-                or zone.upper_fl != ref.upper_fl
-                or zone.time_windows != ref.time_windows
-                or zone.affected_movements != ref.affected_movements
-                or zone.max_movements_per_hour != ref.max_movements_per_hour
-            ):
-                return (
-                    False,
-                    f"Zone {zone.zone_id!r} values do not match airspace_restrictions tool output; "
-                    "do not alter any numbers or geometry.",
-                )
     return (True, model.model_dump_json())
 
 

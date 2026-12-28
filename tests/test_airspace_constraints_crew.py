@@ -262,6 +262,27 @@ def test_guardrail_restrictions_accepts_matching_and_rejects_altered_numbers(
     assert "R12" in msg
 
 
+def test_guardrails_reject_missing_scenario_dir() -> None:
+    """Without scenario_dir, guardrails must fail instead of accepting invented outputs."""
+    ok, msg = validate_coverage_output(
+        SimpleNamespace(pydantic=WeatherCoverageReport(present=False)), None
+    )
+    assert ok is False
+    assert "scenario_dir" in msg
+
+    ok, msg = validate_hazard_review_output(
+        SimpleNamespace(pydantic=WeatherHazardReview(zone_ids=["FAKE1"])), None
+    )
+    assert ok is False
+    assert "scenario_dir" in msg
+
+    ok, msg = validate_restrictions_output(
+        SimpleNamespace(pydantic=AirspaceRestrictionsResult(zones=[])), None
+    )
+    assert ok is False
+    assert "scenario_dir" in msg
+
+
 # ------------------------------------------------------------------------ merge & flow fallback
 
 
@@ -307,6 +328,9 @@ def test_merge_crew_outputs_rejects_duplicate_zone_ids(tmp_path: Path) -> None:
         merge_crew_outputs(scenario)
 
 
+@pytest.mark.usefixtures(
+    "data_by_code", "surveillance_by_code", "tactical_by_code", "safety_by_code"
+)
 def test_flow_falls_back_and_records_step_when_llm_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -322,10 +346,15 @@ def test_flow_falls_back_and_records_step_when_llm_fails(
     with caplog.at_level("WARNING"):
         flow.kickoff(inputs={"scenario_dir": str(scenario), "output_dir": str(output_dir)})
 
-    assert "airspace_constraints" in flow.state.fallback_steps
-    assert any("falling back to deterministic tools" in rec.message for rec in caplog.records)
+    assert any(
+        step.startswith("airspace_constraints: RuntimeError: LLM server down")
+        for step in flow.state.fallback_steps
+    )
+    assert any("Crew failed, code decides instead" in rec.message for rec in caplog.records)
     constraints = read_output(output_dir / AIRSPACE_CONSTRAINTS_FILE, AirspaceConstraintsOutput)
     assert {z.zone_id for z in constraints.zones} == {"WX1", "R12", "APT-B"}
+    report_text = (output_dir / "report.md").read_text(encoding="utf-8")
+    assert "airspace_constraints: RuntimeError: LLM server down" in report_text
 
 
 def test_flow_deterministic_fallback_reads_optional_inputs_without_llm(

@@ -22,20 +22,35 @@ crews/<crew_name>/
 
 \* Additional crews of our design; the other four are mandatory.
 
-**Status.** The crews are skeletons (#13): agents and tasks have short placeholder
-definitions, and the flow still uses deterministic steps. Each crew is completed in its own
-issue (#43-#48), which also replaces its placeholder in `main.py`.
+**Status.** Data Management (#43), Surveillance & Conflict (#45), Tactical Resolution (#46) and
+Safety Validation (#47) are complete and run with `ATC_USE_LLM=true`. The other crews are
+skeletons (#13): agents and tasks have short placeholder definitions, and the flow still uses
+deterministic steps. Each crew is completed in its own issue (#43-#48), which also replaces its
+placeholder in `main.py`.
 
 Rules agreed for all crews:
 
 - Each crew writes its result to an intermediate file in `output/` and reads its input
   from the previous crew's file, so it can be run and tested on its own.
 - The only `{placeholders}` allowed in the YAML are the kickoff inputs that the flow passes:
-  `{scenario_dir}`, `{output_dir}` and, for Tactical Resolution, `{conflicts_file}` (checked by
-  `tests/test_crews.py`).
+  `{scenario_dir}` and `{output_dir}` (checked by `tests/test_crews.py`). Data Management,
+  Tactical Resolution and Safety Validation need none: code gives their tools the folder or the
+  file to read, so the agent cannot choose the wrong one.
+- Data Management: the Trajectory Planner and the Flight Priority Officer run in parallel. CrewAI
+  does not accept a crew that ends with two asynchronous tasks, so the last task is a
+  `ConditionalTask` that is always skipped: it calls no LLM and only waits for both.
+- `guardrails.py` has the guardrail that the crews can share: it reads the JSON of the answer and
+  runs a check function that compares it with the result of the tools. `require_tool` also rejects
+  an answer if the agent did not call its tool (Data Management and Safety Validation).
 - Tactical Resolution reads only `02` (first attempt) or `04` (retry). Both are
   self-contained: code copies into them the context of each conflict, so the agents never read
   the raw files. Agents output only their decisions; code merges them with the tool results.
+- Safety Validation: the ATC Supervisor cannot approve a manoeuvre if the detector still finds a
+  conflict because of it, and an approved manoeuvre that is still safe stays approved. If two
+  conflicts are solved with the same flight plan of the same aircraft, the ATC Supervisor must
+  approve both or reject both. Otherwise the approved one fixes the plan of that aircraft and
+  the rejected conflict may have no option left on the retry. The guardrail of the reviews
+  checks it.
 - Structured outputs use Pydantic models (`output_pydantic`). Reuse the models in
   `models.py` (#30) and `tools/conflict_detection.py`.
 - Agents never compute separations by themselves: they call `ConflictDetectionTool`.

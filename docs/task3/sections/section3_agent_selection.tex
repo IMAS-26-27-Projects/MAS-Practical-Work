@@ -439,11 +439,15 @@ Four tools deserve a short comment:
         independent clusters. It reads \fname{01}, \fname{01b} and the manoeuvres already
         approved in \fname{03} from disk (on a retry, \fname{03} keeps the approved
         manoeuvres and adds the new ones), so the candidates are tested against the updated
-        plans and ROA never reads those files itself.
+        plans and ROA never reads those files itself. On a retry it also returns the feedback
+        of SUP on each rejected manoeuvre.
   \item The feedback of SUP is a Pydantic model with the conflict identifier, the decision,
         the reason (for example, ``new conflict with AC3 at 340~s'' or ``enters storm zone
         Z2'') and a suggestion. Code adds the rejected manoeuvre, the remaining conflicts
         with their context and the conflict copied from \fname{02}, so that on a retry \fname{04} is all ROA needs.
+        Code also compares the decision with the detector: SUP cannot approve a manoeuvre that
+        leaves a conflict, also when the conflict is between other flights (for example, a delayed
+        arrival that puts another one over the capacity of an airport).
   \item \fname{PhraseologyTool} fills fixed templates based on standard phraseology,
         because non-standard phraseology often contributes to incidents
         \cite{skybrary_phraseology}. The agent only chooses the template and the reason, for
@@ -513,7 +517,8 @@ The two routers are deterministic functions of the Flow \cite{crewai_flows}:
         rejected conflicts are solved again; the approved manoeuvres are kept. If they are still rejected when the counter is two (the
         third attempt), the flow goes to Reporting and the conflict is flagged as ``requires
         human controller'', together with the last manoeuvre and the reason why it was
-        rejected.
+        rejected. A conflict without any allowed manoeuvre (for example, between two flights
+        that may not be moved) is flagged in the same way, without asking the language model.
 \end{itemize}
 
 The iteration counter is stored in the state of the Flow and not in any agent, so no
@@ -522,10 +527,10 @@ language model can decide to skip the limit.
 As an example, in the scenario \fname{sample_conflict} of the course, AC1 and AC2 fly in
 opposite directions on the same route at 30000~ft. RC finds a head-on conflict at
 $t = 112.5$~s and Router~1 sends it to Tactical. The options tool of ROA finds that a climb
-of AC2 to FL320 is conflict-free, and EC chooses it. VO
+of AC1 to FL320 is conflict-free, and EC chooses it. VO
 runs the detector again and finds no conflict, because the vertical distance is now
 2000~ft, so SUP approves it and Router~2 goes to Reporting. There, RCO writes the
-instruction ``AC2, climb to flight level 320, due traffic'' and RO includes it in the
+instruction ``AC1, climb to flight level 320, due traffic'' and RO includes it in the
 report with the clearance granted.
 
 \begin{figure}[H]

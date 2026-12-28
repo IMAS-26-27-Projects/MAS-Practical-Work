@@ -34,16 +34,20 @@ from atc_flow.models import (
     NodeArea,
     OptionsBrief,
     PolygonArea,
+    PriorityAssignments,
     RejectedAttempt,
     ResolutionOptions,
     SafetyValidationOutput,
+    ScenarioCheck,
     SupervisorReview,
     SupervisorReviews,
     SurveillanceOutput,
     TacticalOutput,
     TimeWindow,
     Trajectory,
+    TrajectoryCheck,
     ValidationDecision,
+    VerificationReport,
     WindSample,
     ZoneConflict,
     conflict_id_for,
@@ -420,7 +424,16 @@ def test_flow_files_match_the_contract(tmp_path, scenario):
 
 
 # Structured outputs written by a language model (rule 3: decisions only, no numbers).
-LLM_OUTPUTS = [ConflictClassifications, OptionsBrief, ManoeuvreChoices, SupervisorReviews]
+LLM_OUTPUTS = [
+    ScenarioCheck,
+    TrajectoryCheck,
+    PriorityAssignments,
+    ConflictClassifications,
+    OptionsBrief,
+    ManoeuvreChoices,
+    VerificationReport,
+    SupervisorReviews,
+]
 
 
 def _leaf_types(annotation):
@@ -438,7 +451,12 @@ def _leaf_types(annotation):
 @pytest.mark.parametrize("model", LLM_OUTPUTS, ids=lambda m: m.__name__)
 def test_llm_outputs_have_no_numbers(model):
     """Every number of the system comes from a tool or from code, never from an LLM output."""
-    numeric = [t for t in _leaf_types(model) if isinstance(t, type) and issubclass(t, int | float)]
+    numeric = [
+        t
+        for t in _leaf_types(model)
+        # In Python bool is a subclass of int, but yes or no is a decision, not a number.
+        if isinstance(t, type) and issubclass(t, int | float) and t is not bool
+    ]
     assert not numeric, f"{model.__name__} has numeric fields: {numeric}"
 
 

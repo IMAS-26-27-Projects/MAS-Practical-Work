@@ -7,12 +7,17 @@
       Router 2: all approved                -> reporting
                 rejected and iteration < 2  -> tactical_resolution (rejected conflicts only)
                 rejected and iteration == 2 -> reporting, flagged "requires human controller"
+                no allowed manoeuvre        -> reporting, flagged as well
 
-The crews exist as skeletons (``crews/``) but are not called yet: each step is a deterministic
-placeholder (marked ``TODO(crew)``) that each crew issue (#43-#48) replaces with its kickoff.
-So the flow runs end to end without an LLM, the routers decide on real data and
-``crewai flow plot`` draws the whole design. Every step reads and writes its intermediate file
-in ``output/`` with the models of ``models.py``.
+Each step is a deterministic placeholder (marked ``TODO(crew)``) until its crew issue
+(#43-#48) replaces it with the crew kickoff. A step whose crew is ready runs the crew only when
+``ATC_USE_LLM=true``; otherwise it keeps the deterministic code, so the flow runs end to end
+without an LLM (CI), the routers decide on real data and ``crewai flow plot`` draws the whole
+design. Ready: Data Management (#43), Airspace Constraints (#44), Surveillance & Conflict (#45),
+Tactical Resolution (#46) and Safety Validation (#47). If the LLM fails, the step uses the
+deterministic code and says so in the report: Surveillance records it in ``02``, the others in
+``state.fallback_steps``. Every step reads and writes its intermediate file in ``output/`` with the
+models of ``models.py``.
 
 Tactical Resolution reads only ``02`` on the first attempt and only ``04`` on a retry; both
 files are self-contained (#32). The iteration counter lives in the flow state, so no agent can
@@ -21,6 +26,7 @@ skip the retry limit.
 Run:
     crewai run                                  # default scenario
     ATC_SCENARIO=data/scenarios/sample_no_conflict crewai run
+    ATC_USE_LLM=true crewai run                 # run the crews that are ready (needs an LLM)
     crewai flow plot                            # opens the diagram, copied to docs/task2/
 """
 
@@ -29,13 +35,19 @@ from __future__ import annotations
 import logging
 import os
 import shutil
-from collections.abc import Mapping
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypeVar
 
 from crewai.flow import Flow, listen, or_, router, start
 from pydantic import BaseModel, Field
 
 from atc_flow.crews.airspace_constraints_crew import run_airspace_constraints_crew
+from atc_flow.crews.data_management_crew import run_data_management_crew
+from atc_flow.crews.safety_validation_crew import run_safety_crew
+from atc_flow.crews.surveillance_crew.surveillance_crew import run_surveillance
+from atc_flow.crews.tactical_resolution_crew import run_tactical_crew
+from atc_flow.llm import llm_enabled
 from atc_flow.models import (
     AIRSPACE_CONSTRAINTS_FILE,
     DATA_MANAGEMENT_FILE,
@@ -46,32 +58,19 @@ from atc_flow.models import (
     AirspaceConstraintsOutput,
     ClassifiedConflict,
     DataManagementOutput,
-    Manoeuvre,
     SafetyValidationOutput,
     SupervisorReview,
     SupervisorReviews,
     SurveillanceOutput,
     TacticalOutput,
-    ValidationDecision,
-    read_output,
     write_output,
 )
 from atc_flow.tools.airspace_constraints import build_airspace_constraints
-from atc_flow.tools.conflict_detection import (
-    load_airspace_graph,
-)
 from atc_flow.tools.data_management import prepare_scenario
-from atc_flow.tools.severity import classify_conflicts, detect_with_context
+from atc_flow.tools.manoeuvres import best_manoeuvres, load_situation, tactical_output
+from atc_flow.tools.validation import load_validation_case
 
 DEFAULT_SCENARIO = "data/scenarios/sample_conflict"
-
-logger = logging.getLogger(__name__)
-
-
-def _use_llm() -> bool:
-    """Return True when ``ATC_USE_LLM`` enables real CrewAI LLM execution (False in CI)."""
-    return os.getenv("ATC_USE_LLM", "false").strip().lower() in {"1", "true", "yes", "on"}
-
 
 # Copy of the `crewai flow plot` diagram kept in the repository (Task 2 delivery, #15).
 PLOT_DIR = Path(__file__).resolve().parents[2] / "docs" / "task2" / "flow_plot"
@@ -86,10 +85,9 @@ FLAGGED = "requires_human_controller"
 MAX_RETRIES = 2
 """Times the flow may go back to Tactical Resolution; at most MAX_RETRIES + 1 attempts."""
 
-# Placeholder manoeuvre until the Tactical Resolution crew exists: a level change of a movable
-# aircraft, a different one on each attempt (the first one is the worked example of the report),
-# cycled if MAX_RETRIES grows.
-PLACEHOLDER_LEVEL_CHANGES_FT = (2000.0, -2000.0, 4000.0)
+logger = logging.getLogger(__name__)
+
+OutputT = TypeVar("OutputT", bound=BaseModel)
 
 
 class ATCState(BaseModel):
@@ -110,56 +108,14 @@ class ATCState(BaseModel):
     )
     fallback_steps: list[str] = Field(
         default_factory=list,
-        description="Crew steps that fell back to deterministic tools after an LLM error",
-    )
-
-
-def placeholder_manoeuvre(
-    conflict: ClassifiedConflict,
-    data: DataManagementOutput,
-    iteration: int,
-    moved: Mapping[str, Manoeuvre],
-    kept: Mapping[str, Manoeuvre],
-) -> Manoeuvre:
-    """TODO(crew): ROA + EC. Change the level of the last aircraft that may be moved.
-
-    An aircraft has one flight plan per attempt (see ``TacticalOutput``): if it is already moved
-    in this attempt (``moved``), its change is reused; an aircraft of an approved manoeuvre
-    (``kept``) is not moved again unless it is the only option.
-
-    With the crew, the EC returns ``ManoeuvreChoices`` and code builds each manoeuvre with
-    ``Manoeuvre.from_choice`` from the output of ``ResolutionOptionsTool`` (#41, #46).
-    """
-    candidates = conflict.movable_aircraft or conflict.aircraft
-    free = [a for a in candidates if a not in kept]
-    reuse = [a for a in candidates if a in moved] or ([] if free else candidates)
-    if reuse:
-        same = (moved | kept)[reuse[-1]]
-        return same.model_copy(
-            update={
-                "conflict_id": conflict.conflict_id,
-                "rationale": f"Placeholder: same change of {same.aircraft_id} as for "
-                f"{same.conflict_id}.",
-            }
-        )
-    aircraft_id = free[-1]
-    plan = next(p for p in data.flight_plans if p.aircraft_id == aircraft_id)
-    change = PLACEHOLDER_LEVEL_CHANGES_FT[iteration % len(PLACEHOLDER_LEVEL_CHANGES_FT)]
-    level = plan.cruise_altitude_ft + change
-    return Manoeuvre(
-        conflict_id=conflict.conflict_id,
-        aircraft_id=aircraft_id,
-        type="level_change",
-        new_cruise_altitude_ft=level,
-        modified_flight_plan=plan.model_copy(update={"cruise_altitude_ft": level}),
-        rationale="Placeholder: fixed level change until the Tactical Resolution crew exists.",
+        description="Steps where the LLM failed and code decided instead, each with its error",
     )
 
 
 def review_manoeuvres(
     tactical: TacticalOutput, remaining: dict[str, list[ClassifiedConflict]]
 ) -> SupervisorReviews:
-    """TODO(crew): ATC Supervisor. Reject a manoeuvre if its aircraft is still in conflict.
+    """The supervisor without an LLM: reject a manoeuvre if it leaves a conflict.
 
     Module-level so that the tests can force rejections.
     """
@@ -171,7 +127,7 @@ def review_manoeuvres(
                 SupervisorReview(
                     conflict_id=manoeuvre.conflict_id,
                     decision="rejected",
-                    reason=f"{manoeuvre.aircraft_id} still in conflict: "
+                    reason=f"{manoeuvre.aircraft_id} leaves conflicts: "
                     + ", ".join(c.conflict_id for c in left),
                     suggestion="Try another level or a reroute",
                 )
@@ -185,54 +141,75 @@ class ATCFlow(Flow[ATCState]):
     def _path(self, name: str) -> Path:
         return Path(self.state.output_dir) / name
 
-    def _graph(self):
-        return load_airspace_graph(Path(self.state.data.scenario_dir) / "airspace.graphml")
-
     @start()
     def data_management(self):
-        """TODO(crew): Data Management Crew - agents call ScenarioLoaderTool, TrajectoryTool and
-        PriorityRulesTool; until then code calls the same functions."""
-        self.state.data = prepare_scenario(self.state.scenario_dir)
-        write_output(self._path(DATA_MANAGEMENT_FILE), self.state.data)
+        """Data Management Crew (#43), or the functions of its tools without an LLM.
+
+        Both ways write the same 01: the guardrails only accept answers that match the tools.
+        """
+        # Before the crew: an error in the input files stops the flow and is not blamed on the LLM.
+        by_code = prepare_scenario(self.state.scenario_dir)
+        self.state.data = (
+            self._run_crew(
+                "data_management",
+                lambda: run_data_management_crew(self.state.scenario_dir, self.state.output_dir),
+            )
+            if llm_enabled()
+            else None
+        )
+        if self.state.data is None:
+            self.state.data = by_code
+            write_output(self._path(DATA_MANAGEMENT_FILE), self.state.data)
+
+    def _run_crew(self, step: str, run: Callable[[], OutputT]) -> OutputT | None:
+        """The output of a crew, or None if the LLM failed: code then decides instead, and the
+        report says so."""
+        try:
+            return run()
+        except Exception as error:  # connection, timeout or guardrail retries used up
+            logger.warning("Crew failed, code decides instead. %s: %s", step, error)
+            # Only the first line: some errors have many and would break the list of the report.
+            summary = (str(error).strip().splitlines() or [""])[0]
+            self.state.fallback_steps.append(f"{step}: {type(error).__name__}: {summary}")
+            return None
+
+    @property
+    def _attempt(self) -> str:
+        return f"attempt {self.state.iteration + 1}"
 
     @listen(data_management)
     def airspace_constraints(self):
-        """Airspace Constraints Crew - wind and constraint zones.
+        """Airspace Constraints Crew (#44), or the functions of its tools without an LLM.
 
-        Runs ``AirspaceConstraintsCrew`` when ``ATC_USE_LLM=true``; if the LLM call or
-        guardrail fails, logs a warning, records ``"airspace_constraints"`` in
-        ``state.fallback_steps``, and falls back to ``build_airspace_constraints`` so the
-        flow still completes and ``#49`` does not count the run as an LLM result.
+        Both ways write the same 01b numbers: the guardrails only accept answers that match
+        the tools. If the LLM fails, ``_run_crew`` logs a warning, records the step and error
+        in ``state.fallback_steps``, and code writes the deterministic result.
         """
-        if _use_llm():
-            try:
-                self.state.constraints = run_airspace_constraints_crew(
+        by_code = build_airspace_constraints(self.state.scenario_dir)
+        self.state.constraints = (
+            self._run_crew(
+                "airspace_constraints",
+                lambda: run_airspace_constraints_crew(
                     self.state.scenario_dir, self.state.output_dir
-                )
-                return
-            except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "AirspaceConstraintsCrew failed (%s); falling back to deterministic tools.",
-                    exc,
-                )
-                self.state.fallback_steps.append("airspace_constraints")
-        self.state.constraints = build_airspace_constraints(self.state.scenario_dir)
-        write_output(self._path(AIRSPACE_CONSTRAINTS_FILE), self.state.constraints)
+                ),
+            )
+            if llm_enabled()
+            else None
+        )
+        if self.state.constraints is None:
+            self.state.constraints = by_code
+            write_output(self._path(AIRSPACE_CONSTRAINTS_FILE), self.state.constraints)
 
     @listen(airspace_constraints)
     def surveillance(self):
-        """TODO(crew): Surveillance & Conflict Crew - agents call ConflictDetectionTool and
-        SeverityTool; until then code calls the same functions.
+        """Surveillance & Conflict Crew (#45).
 
         Code adds to each conflict the context of 01 and 01b, so 02 is self-contained. The
         Conflict Analyst only returns type, severity and order by conflict id; code applies them.
+        Without ATC_USE_LLM (or with no conflicts) the code classification is used directly;
+        if the crew fails it is the fallback, recorded in 02.
         """
-        constraints, graph = self.state.constraints, self._graph()
-        found = detect_with_context(self.state.data, constraints, graph)
-        self.state.surveillance = found.with_classifications(
-            classify_conflicts(found, graph, constraints.zones)
-        )
-        write_output(self._path(SURVEILLANCE_FILE), self.state.surveillance)
+        self.state.surveillance = run_surveillance(self.state.output_dir, use_crew=llm_enabled())
 
     # `emit` declares the possible outcomes so that `crewai flow plot` can draw every branch.
     @router(surveillance, emit=[CONFLICTS, NO_CONFLICTS])
@@ -244,93 +221,57 @@ class ATCFlow(Flow[ATCState]):
 
     @listen(or_(CONFLICTS, RETRY))
     def tactical_resolution(self):
-        """TODO(crew): Tactical Resolution Crew, kickoff with inputs={"conflicts_file": source}.
+        """Tactical Resolution Crew (#46), or the best option of the tool without an LLM.
 
         Reads only 02 on the first attempt and only 04 on a retry. On a retry only the rejected
         conflicts are solved again; the approved manoeuvres are kept.
         """
-        if self.state.iteration == 0:
-            source = self._path(SURVEILLANCE_FILE)
-            to_solve = read_output(source, SurveillanceOutput).conflicts
-            kept: list[Manoeuvre] = []
-        else:
-            source = self._path(SAFETY_VALIDATION_FILE)
-            validation = read_output(source, SafetyValidationOutput)
-            to_solve = validation.rejected_conflicts
-            kept = [d.manoeuvre for d in validation.decisions if d.decision == "approved"]
+        first = self.state.iteration == 0
+        source = self._path(SURVEILLANCE_FILE if first else SAFETY_VALIDATION_FILE)
         self.state.tactical_inputs.append(source.name)
-        # TODO(#41, #46): solve conflicts that share an aircraft together (one cluster).
-        frozen = {m.aircraft_id: m for m in kept}
-        moved: dict[str, Manoeuvre] = {}
-        solved = []
-        for conflict in to_solve:
-            manoeuvre = placeholder_manoeuvre(
-                conflict, self.state.data, self.state.iteration, moved, frozen
+        self.state.tactical = (
+            self._run_crew(
+                f"tactical_resolution, {self._attempt}", lambda: run_tactical_crew(source)
             )
-            moved.setdefault(manoeuvre.aircraft_id, manoeuvre)
-            solved.append(manoeuvre)
-        self.state.tactical = TacticalOutput(
-            iteration=self.state.iteration, manoeuvres=kept + solved
+            if llm_enabled()
+            else None
         )
-        write_output(self._path(TACTICAL_RESOLUTION_FILE), self.state.tactical)
+        if self.state.tactical is None:
+            self.state.tactical = tactical_output(source, best_manoeuvres(load_situation(source)))
+            write_output(self._path(TACTICAL_RESOLUTION_FILE), self.state.tactical)
 
     @listen(tactical_resolution)
     def safety_validation(self):
-        """TODO(crew): Safety Validation Crew.
+        """Safety Validation Crew (#47), or the rule of :func:`review_manoeuvres` without an LLM.
 
-        VO: run the detector on the modified plans (already the real detector). SUP: review
-        each manoeuvre (placeholder rule). Code merges the reviews with the detector result and
-        the conflicts of 02, so 04 is self-contained for a retry (#32).
+        The detector runs on the modified plans in both cases (``ValidationCase``). Code merges
+        the reviews with its result and the conflicts of 02, so 04 is self-contained for a retry
+        (#32).
         """
-        data, tactical = self.state.data, self.state.tactical
-        plans = {p.aircraft_id: p for p in data.flight_plans}
-        for manoeuvre in tactical.manoeuvres:
-            # One plan per aircraft is guaranteed by TacticalOutput, so nothing is overwritten.
-            plans[manoeuvre.aircraft_id] = manoeuvre.modified_flight_plan
-        # Remaining conflicts with their context, also the new ones that are not in 02.
-        constraints, graph = self.state.constraints, self._graph()
-        after = detect_with_context(data, constraints, graph, list(plans.values()))
-        after = after.with_classifications(classify_conflicts(after, graph, constraints.zones))
-        remaining = {
-            m.conflict_id: [c for c in after.conflicts if m.aircraft_id in c.aircraft]
-            for m in tactical.manoeuvres
-        }
-        reviews = review_manoeuvres(tactical, remaining)
-        manoeuvres = {m.conflict_id: m for m in tactical.manoeuvres}
-        conflicts = {c.conflict_id: c for c in self.state.surveillance.conflicts}
-        # History of rejected attempts, so a retry never proposes them again.
-        previous = self.state.validation
-        earlier = (
-            {d.conflict_id: d.attempts_so_far(previous.iteration) for d in previous.decisions}
-            if previous is not None
-            else {}
+        folder = self.state.output_dir
+        self.state.validation = (
+            self._run_crew(f"safety_validation, {self._attempt}", lambda: run_safety_crew(folder))
+            if llm_enabled()
+            else None
         )
-        self.state.validation = SafetyValidationOutput(
-            iteration=self.state.iteration,
-            decisions=[
-                ValidationDecision.from_review(
-                    review,
-                    manoeuvres[review.conflict_id],
-                    remaining[review.conflict_id],
-                    conflicts[review.conflict_id],
-                    earlier.get(review.conflict_id, []),
-                )
-                for review in reviews.reviews
-            ],
-        )
-        write_output(self._path(SAFETY_VALIDATION_FILE), self.state.validation)
+        if self.state.validation is None:
+            case = load_validation_case(folder)
+            self.state.validation = case.output(review_manoeuvres(case.tactical, case.remaining))
+            write_output(self._path(SAFETY_VALIDATION_FILE), self.state.validation)
 
     @router(safety_validation, emit=[ALL_APPROVED, RETRY, FLAGGED])
     def route_on_validation(self) -> str:
-        """Router 2: report, retry the rejected conflicts, or flag them after the last retry."""
+        """Router 2: report, retry the rejected conflicts, or flag them after the last retry.
+        A conflict without any allowed manoeuvre is always flagged."""
         validation = self.state.validation
-        if validation.all_approved:
+        unsolved = [u.conflict_id for u in validation.unsolved]
+        if validation.all_approved and not unsolved:
             label = ALL_APPROVED
-        elif self.state.iteration < MAX_RETRIES:
+        elif not validation.all_approved and self.state.iteration < MAX_RETRIES:
             self.state.iteration += 1
             label = RETRY
         else:
-            self.state.flagged_conflicts = validation.rejected_conflict_ids
+            self.state.flagged_conflicts = validation.rejected_conflict_ids + unsolved
             label = FLAGGED
         self.state.routes.append(label)
         return label
@@ -351,6 +292,10 @@ class ATCFlow(Flow[ATCState]):
             lines.append("- **No valid flight plan: there was nothing to check.**")
         else:
             lines.append(f"- Conflicts detected: {len(surveillance.conflicts)}")
+            classified = surveillance.classified_by
+            if surveillance.crew_error:
+                classified += f" (crew failed: {surveillance.crew_error})"
+            lines.append(f"- Conflicts classified by: {classified}")
         lines.append("")
         for conflict in surveillance.conflicts:
             c = conflict.aircraft_conflict
@@ -377,6 +322,17 @@ class ATCFlow(Flow[ATCState]):
                         f"{m.aircraft_id} {m.type}, rejected because: {d.reason} "
                         f"({len(d.earlier_attempts) + 1} attempts)"
                     )
+            for u in self.state.validation.unsolved:
+                line = f"- **Requires human controller** `{u.conflict_id}`: no allowed manoeuvre"
+                if u.earlier_attempts:
+                    last = u.earlier_attempts[-1]
+                    line += (
+                        f" left, last manoeuvre {last.manoeuvre.aircraft_id} "
+                        f"{last.manoeuvre.type}, rejected because: {last.reason} "
+                        f"({len(u.earlier_attempts)} attempts)"
+                    )
+                lines.append(line)
+        lines += [f"- LLM failed, decided by code: {step}" for step in self.state.fallback_steps]
         for rejected in data.rejected_plans:
             errors = "; ".join(rejected.errors)
             lines.append(f"- Rejected plan {rejected.aircraft_id} (not checked): {errors}")
