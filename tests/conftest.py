@@ -1,12 +1,15 @@
 """Shared fixtures."""
 
+from pathlib import Path
+
 import pytest
 from crewai import LLM
 from crewai.llms.providers.openai.completion import OpenAICompletion
 
 from atc_flow import main
 from atc_flow.crews.surveillance_crew.surveillance_crew import run_surveillance
-from atc_flow.models import TACTICAL_RESOLUTION_FILE, write_output
+from atc_flow.models import DATA_MANAGEMENT_FILE, TACTICAL_RESOLUTION_FILE, write_output
+from atc_flow.tools.data_management import prepare_scenario
 from atc_flow.tools.manoeuvres import best_manoeuvres, load_situation, tactical_output
 
 
@@ -32,6 +35,18 @@ def no_llm_unless_marked(request, monkeypatch):
         monkeypatch.setattr(provider, "call", refuse)
     yield
     assert not calls, f"this test called a real LLM {len(calls)} time(s): {calls[0]}"
+
+
+@pytest.fixture
+def data_by_code(monkeypatch):
+    """With ATC_USE_LLM=true, the flow does not run the Data Management crew."""
+
+    def by_code(scenario_dir, output_dir):
+        data = prepare_scenario(scenario_dir)
+        write_output(Path(output_dir) / DATA_MANAGEMENT_FILE, data)
+        return data
+
+    monkeypatch.setattr(main, "run_data_management_crew", by_code)
 
 
 @pytest.fixture

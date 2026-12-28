@@ -1,24 +1,53 @@
-# Skeleton (issue #13). Full definitions: see the crew issue (#43-#48).
+# Data Management crew (issue #43). Code gives the tools the scenario folder. The agents only write
+# aircraft ids and priority labels, and a guardrail compares each answer with the tool. Code writes
+# every value of 01.
 
 validate_scenario:
   description: >
-    Load airspace.graphml, aircraft.json and flight_plans.json from {scenario_dir}. Validate
-    each flight plan (known aircraft, nodes and airways) and normalise the data.
+    Call the scenario_loader tool once, without arguments. It loads the airspace, the aircraft and
+    the flight plans, and rejects every plan with an unknown aircraft, waypoint or airway, or with
+    a wrong value.
+    List the aircraft_id of every plan in flight_plans as valid, and the aircraft_id of every plan
+    in rejected_plans as rejected. The same aircraft can be in both lists if it has two plans.
+    An aircraft without any plan is in neither list. Copy each aircraft_id exactly as the tool
+    writes it.
   expected_output: >
-    The normalised aircraft and valid flight plans, and the list of rejected flight plans
-    with their reasons.
+    valid_aircraft and rejected_aircraft, two lists of aircraft_id. A list is empty if the tool
+    gives none.
   agent: flight_data_assistant
 
 build_trajectories:
   description: >
-    Build the nominal 4D trajectory of every valid flight plan.
+    First call the nominal_trajectories tool, once and without arguments. It builds the trajectory
+    of every valid flight plan: position, altitude and time at each waypoint. Do not answer from the
+    list of the flight data assistant: an answer without the tool is rejected.
+    List the aircraft_id of every trajectory that the tool returns. Rejected plans have
+    none. Do not write positions, altitudes or times: code copies them from the tool.
   expected_output: >
-    One trajectory per valid flight: waypoint, ETA in seconds, position and altitude.
+    aircraft_ids, the list of every aircraft_id with a trajectory. It is empty if the tool returns
+    none.
   agent: trajectory_planner
+  context:
+    - validate_scenario
 
 assign_priorities:
   description: >
-    Assign a priority level and handling rules to every aircraft from its status field.
+    First call the priority_rules tool, once and without arguments. It returns every aircraft of the
+    scenario with its level, may_be_moved and handling rules. Never assume that a flight is normal:
+    an answer without the tool is rejected.
+    Write one entry for every aircraft that the tool returns, also for normal flights and for
+    aircraft whose flight plan was rejected. Copy aircraft_id, level and may_be_moved exactly as
+    the tool gives them. Do not write the handling rules: code copies them from the tool.
   expected_output: >
-    One priority level and the handling rules per aircraft.
+    One entry per aircraft with aircraft_id, level (normal, priority or emergency) and may_be_moved
+    (true or false).
   agent: flight_priority_officer
+  context:
+    - validate_scenario
+
+wait_for_both:
+  description: >
+    Always skipped: it only makes the crew wait for the two parallel tasks before it ends.
+  expected_output: >
+    Nothing.
+  agent: flight_data_assistant

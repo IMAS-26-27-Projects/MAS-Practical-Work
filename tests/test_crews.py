@@ -31,7 +31,7 @@ CREWS = [
         DataManagementCrew,
         "data_management_crew",
         {"Flight Data Assistant", "Trajectory Planner", "Flight Priority Officer"},
-        3,
+        4,  # the last one is always skipped: it only waits for the two parallel tasks
     ),
     (
         AirspaceConstraintsCrew,
