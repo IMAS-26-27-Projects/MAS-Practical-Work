@@ -30,7 +30,7 @@ import networkx as nx
 from pydantic import BaseModel, Field
 
 if TYPE_CHECKING:  # imported at run time inside the functions: models imports this module
-    from atc_flow.models import ConstraintZone
+    from atc_flow.models import ConstraintZone, WindSample
 
 LATERAL_SEPARATION_NM = 5.0
 VERTICAL_SEPARATION_FT = 1000.0
@@ -154,17 +154,89 @@ def node_position(graph: nx.Graph, node_id: str) -> Point:
     return project(graph, float(node["latitude"]), float(node["longitude"]))
 
 
+def _nearest_wind(
+    midpoint: Point,
+    altitude_ft: float,
+    time_s: float,
+    graph: nx.Graph,
+    wind: Sequence[WindSample],
+) -> WindSample:
+    """Pick the wind sample closest in flight level, then time, then horizontal distance."""
+    target_fl = altitude_ft / 100.0
+    mx, my = midpoint
+
+    def _key(sample: WindSample) -> tuple[float, float, float]:
+        sx, sy = project(graph, sample.position.latitude, sample.position.longitude)
+        return (
+            abs(sample.flight_level - target_fl),
+            abs(sample.time_s - time_s),
+            math.hypot(sx - mx, sy - my),
+        )
+
+    return min(wind, key=_key)
+
+
+def segment_ground_speed_kt(
+    tas_kt: float,
+    start_xy: Point,
+    end_xy: Point,
+    altitude_ft: float,
+    time_s: float,
+    graph: nx.Graph,
+    wind: Sequence[WindSample] = (),
+) -> float:
+    """Ground speed (kt) along a straight cruise segment from TAS and along-track wind.
+
+    Simplifications:
+    - Wind is treated as constant over each route segment (sampled at the segment midpoint,
+      departure time of the segment, and cruise flight level).
+    - No climb or descent phases: the aircraft flies the whole route at ``altitude_ft``.
+    - Only the wind component along the segment track is applied (``GS = TAS + wind_along``);
+      ``direction_deg`` follows the meteorological convention (direction wind blows FROM).
+    - When ``wind`` is empty, returns ``tas_kt`` unchanged.
+    """
+    if not wind:
+        return tas_kt
+    dx, dy = end_xy[0] - start_xy[0], end_xy[1] - start_xy[1]
+    length = math.hypot(dx, dy)
+    if length < 1e-12:
+        return tas_kt
+    ux, uy = dx / length, dy / length
+    midpoint = ((start_xy[0] + end_xy[0]) / 2.0, (start_xy[1] + end_xy[1]) / 2.0)
+    sample = _nearest_wind(midpoint, altitude_ft, time_s, graph, wind)
+    # Wind vector pointing TOWARD where the air moves in (East=x, North=y).
+    rad = math.radians(sample.direction_deg)
+    wx = -sample.speed_kt * math.sin(rad)
+    wy = -sample.speed_kt * math.cos(rad)
+    along_track_kt = wx * ux + wy * uy
+    ground_speed = tas_kt + along_track_kt
+    if ground_speed <= 0:
+        raise ValueError(
+            f"Headwind ({-along_track_kt:.1f} kt) equals or exceeds TAS ({tas_kt:.1f} kt)"
+        )
+    return ground_speed
+
+
 def build_trajectory(
-    plan: FlightPlan, aircraft: Aircraft, graph: nx.Graph
+    plan: FlightPlan,
+    aircraft: Aircraft,
+    graph: nx.Graph,
+    wind: Sequence[WindSample] = (),
 ) -> list[TrajectoryPoint]:
-    """Time-stamped trajectory: constant speed and altitude, straight segments,
-    positions in the local plane of :func:`project`.
+    """Time-stamped trajectory: constant altitude, straight segments, positions in the local
+    plane of :func:`project`.
+
+    When ``wind`` samples (from ``01b_airspace_constraints.json``) are provided, the ground
+    speed of each segment is computed from the aircraft's true airspeed plus the along-track
+    wind component at the cruise flight level (:func:`segment_ground_speed_kt`). Simplifications:
+    constant wind per segment, no climb/descent. When ``wind`` is empty, the trajectory uses
+    the planned speed unchanged.
 
     A hold is one extra point at the same waypoint, ``hold_s`` later: the aircraft stays there,
     so the detector checks it like any other (zero-length) segment. If the route visits the
     waypoint twice, the aircraft holds the first time it passes after the departure.
     """
-    speed_kt = plan.cruise_speed_kt or aircraft.speed_kt
+    tas_kt = plan.cruise_speed_kt or aircraft.speed_kt
     hold_index = plan.route.index(plan.hold_node, 1) if plan.hold_node is not None else None
     trajectory: list[TrajectoryPoint] = []
     current_time = plan.departure_time_s
@@ -182,8 +254,18 @@ def build_trajectory(
             current_time += plan.hold_s
             trajectory.append(point.model_copy(update={"time_s": current_time}))
         if i < len(plan.route) - 1:
-            distance_nm = float(graph[node_id][plan.route[i + 1]]["distance_nm"])
-            current_time += distance_nm / speed_kt * 3600.0
+            next_id = plan.route[i + 1]
+            distance_nm = float(graph[node_id][next_id]["distance_nm"])
+            ground_speed_kt = segment_ground_speed_kt(
+                tas_kt,
+                (x_nm, y_nm),
+                node_position(graph, next_id),
+                plan.cruise_altitude_ft,
+                current_time,
+                graph,
+                wind,
+            )
+            current_time += distance_nm / ground_speed_kt * 3600.0
     return trajectory
 
 
@@ -266,9 +348,13 @@ def detect_conflicts(
     lateral_threshold_nm: float = LATERAL_SEPARATION_NM,
     vertical_threshold_ft: float = VERTICAL_SEPARATION_FT,
     zones: Sequence[ConstraintZone] = (),
+    wind: Sequence[WindSample] = (),
 ) -> DetectionResult:
     """Detect every loss of separation between pairs of planned trajectories and, if ``zones``
-    are given, every aircraft inside an active constraint zone."""
+    are given, every aircraft inside an active constraint zone.
+
+    When ``wind`` samples are provided, segment ETAs are corrected for the along-track wind.
+    """
     aircraft_by_id = {a.id: a for a in aircraft_list}
     result = DetectionResult(
         lateral_threshold_nm=lateral_threshold_nm, vertical_threshold_ft=vertical_threshold_ft
@@ -283,7 +369,7 @@ def detect_conflicts(
             )
         else:
             trajectories[plan.aircraft_id] = build_trajectory(
-                plan, aircraft_by_id[plan.aircraft_id], graph
+                plan, aircraft_by_id[plan.aircraft_id], graph, wind=wind
             )
 
     for ac1, ac2 in combinations(sorted(trajectories), 2):
@@ -369,11 +455,19 @@ def group_encounters(
     return encounters
 
 
-def load_zones(constraints_file: str | Path) -> list[ConstraintZone]:
-    """Constraint zones of a ``01b_airspace_constraints.json`` file."""
+def load_constraints(
+    constraints_file: str | Path,
+) -> tuple[list[ConstraintZone], list[WindSample]]:
+    """Constraint zones and wind samples of a ``01b_airspace_constraints.json`` file."""
     from atc_flow.models import AirspaceConstraintsOutput, read_output
 
-    return read_output(Path(constraints_file), AirspaceConstraintsOutput).zones
+    output = read_output(Path(constraints_file), AirspaceConstraintsOutput)
+    return output.zones, output.wind
+
+
+def load_zones(constraints_file: str | Path) -> list[ConstraintZone]:
+    """Constraint zones of a ``01b_airspace_constraints.json`` file."""
+    return load_constraints(constraints_file)[0]
 
 
 def detect_conflicts_in_scenario(
@@ -381,14 +475,16 @@ def detect_conflicts_in_scenario(
 ) -> DetectionResult:
     """Run the detector on a folder with airspace.graphml, aircraft.json, flight_plans.json.
 
-    ``constraints_file`` (optional) is a ``01b_airspace_constraints.json``: its zones are
-    checked too.
+    ``constraints_file`` (optional) is a ``01b_airspace_constraints.json``: its zones and wind
+    samples are applied too.
     """
     scenario_dir = Path(scenario_dir)
+    zones, wind = load_constraints(constraints_file) if constraints_file else ((), ())
     return detect_conflicts(
         load_aircraft(scenario_dir / "aircraft.json"),
         load_flight_plans(scenario_dir / "flight_plans.json"),
         load_airspace_graph(scenario_dir / "airspace.graphml"),
-        zones=load_zones(constraints_file) if constraints_file else (),
+        zones=zones,
+        wind=wind,
         **thresholds,
     )

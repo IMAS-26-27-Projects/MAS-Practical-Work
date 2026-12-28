@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://graphml.graphdrawing.org/xmlns
+         http://graphml.graphdrawing.org/xmlns/1.0/graphml.xsd">
+
+  <key id="latitude" for="node" attr.name="latitude" attr.type="double"/>
+  <key id="longitude" for="node" attr.name="longitude" attr.type="double"/>
+  <key id="distance_nm" for="edge" attr.name="distance_nm" attr.type="double"/>
+
+  <graph id="G" edgedefault="directed">
+    <node id="W">
+      <data key="latitude">41.0</data>
+      <data key="longitude">1.175</data>
+    </node>
+    <node id="X">
+      <data key="latitude">41.0</data>
+      <data key="longitude">2.5</data>
+    </node>
+    <node id="E">
+      <data key="latitude">41.0</data>
+      <data key="longitude">3.825</data>
+    </node>
+    <node id="S">
+      <data key="latitude">40.0</data>
+      <data key="longitude">2.5</data>
+    </node>
+    <node id="N">
+      <data key="latitude">42.0</data>
+      <data key="longitude">2.5</data>
+    </node>
+    <edge id="e1" source="W" target="X">
+      <data key="distance_nm">60.0</data>
+    </edge>
+    <edge id="e2" source="X" target="E">
+      <data key="distance_nm">60.0</data>
+    </edge>
+    <edge id="e3" source="S" target="X">
+      <data key="distance_nm">60.0</data>
+    </edge>
+    <edge id="e4" source="X" target="N">
+      <data key="distance_nm">60.0</data>
+    </edge>
+  </graph>
+</graphml>
