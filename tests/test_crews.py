@@ -22,8 +22,8 @@ from atc_flow.models import (
 
 CREWS_DIR = Path(__file__).resolve().parents[1] / "src" / "atc_flow" / "crews"
 
-# Inputs that the flow passes to the crew kickoffs (conflicts_file: Tactical Resolution only).
-CREW_INPUTS = {"scenario_dir", "output_dir", "conflicts_file"}
+# Inputs that the flow passes to the crew kickoffs.
+CREW_INPUTS = {"scenario_dir", "output_dir"}
 
 # crew class, folder, agent roles (Task 1 report, Table "Agents..."), number of tasks
 CREWS = [
@@ -31,7 +31,7 @@ CREWS = [
         DataManagementCrew,
         "data_management_crew",
         {"Flight Data Assistant", "Trajectory Planner", "Flight Priority Officer"},
-        3,
+        4,  # the last one is always skipped: it only waits for the two parallel tasks
     ),
     (
         AirspaceConstraintsCrew,

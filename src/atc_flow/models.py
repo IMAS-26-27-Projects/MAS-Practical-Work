@@ -17,7 +17,10 @@ Options Analyst needs (aircraft that may be moved, handling rules, nearby zones,
 manoeuvre, the reason, the remaining conflicts and the earlier rejected attempts).
 
 Agents only add their decisions (rule 3: numbers come from tools, decisions come from agents),
-and code merges them with the facts. The Conflict Analyst returns type, severity and order per
+and code merges them with the facts. The Data Management agents return the ids of the valid and
+rejected plans, the ids with a trajectory and the priority of each aircraft
+(:class:`ScenarioCheck`, :class:`TrajectoryCheck`, :class:`PriorityAssignments`). The Conflict
+Analyst returns type, severity and order per
 conflict id (:class:`ConflictClassifications`); the Executive Controller returns the id of an
 option of ``ResolutionOptionsTool`` (:class:`ManoeuvreChoices`, turned into a
 :class:`Manoeuvre` by code); the ATC Supervisor returns a :class:`SupervisorReview` per
@@ -201,6 +204,37 @@ class DataManagementOutput(BaseModel):
     @property
     def has_valid_plans(self) -> bool:
         return bool(self.flight_plans)
+
+
+class ScenarioCheck(BaseModel):
+    """Answer of the Flight Data Assistant: which flight plans can be used."""
+
+    valid_aircraft: list[str] = Field(
+        description="aircraft_id of every plan in flight_plans of the tool"
+    )
+    rejected_aircraft: list[str] = Field(
+        description="aircraft_id of every plan in rejected_plans of the tool; empty if none"
+    )
+
+
+class TrajectoryCheck(BaseModel):
+    """Answer of the Trajectory Planner: which flights have a nominal trajectory."""
+
+    aircraft_ids: list[str] = Field(description="aircraft_id of every trajectory of the tool")
+
+
+class PriorityAssignment(BaseModel):
+    """Priority of one aircraft. Code adds the handling rules of the tool."""
+
+    aircraft_id: str = Field(description="Aircraft the priority applies to")
+    level: PriorityLevel = Field(description="normal, priority or emergency")
+    may_be_moved: bool = Field(description="false if the other aircraft must be moved instead")
+
+
+class PriorityAssignments(BaseModel):
+    """Answer of the Flight Priority Officer: one entry per aircraft of the scenario."""
+
+    priorities: list[PriorityAssignment] = Field(description="One entry per aircraft")
 
 
 # --------------------------------------------------------------------------- 01b constraints
@@ -397,6 +431,12 @@ class SurveillanceOutput(BaseModel):
     )
     lateral_threshold_nm: float = Field(description="Lateral separation minimum used (NM)")
     vertical_threshold_ft: float = Field(description="Vertical separation minimum used (ft)")
+    classified_by: Literal["code", "crew", "fallback"] = Field(
+        "code",
+        description="Who set type, severity and order: code, crew, or fallback (code "
+        "because the crew failed)",
+    )
+    crew_error: str | None = Field(None, description="Error of the crew, if fallback")
 
     @property
     def has_conflicts(self) -> bool:
@@ -513,6 +553,11 @@ class ConflictOptions(BaseModel):
         description="Simulated candidates, conflict-free and smallest deviation first"
     )
     note: str = Field("", description="Why there is no option, or no conflict-free option")
+    feedback: list[str] = Field(
+        default_factory=list,
+        description="On a retry: each rejected manoeuvre with the supervisor's reason and "
+        "suggestion, oldest first",
+    )
 
 
 class ResolutionOptions(BaseModel):
@@ -581,9 +626,7 @@ class Manoeuvre(ManoeuvreChange):
     Executive Controller (:meth:`from_choice`)."""
 
     conflict_id: str = Field(description="Conflict this manoeuvre solves")
-    option_id: str | None = Field(
-        None, description="Option of the tool it comes from; None for the flow placeholder"
-    )
+    option_id: str | None = Field(None, description="Option of the tool it comes from")
     rationale: str = Field(description="One sentence: why this manoeuvre")
 
     @classmethod
@@ -718,8 +761,23 @@ class ValidationDecision(SupervisorReview):
         return [*self.earlier_attempts, this]
 
 
+class UnsolvedConflict(BaseModel):
+    """A conflict of ``02`` that has no allowed manoeuvre (left), so only a human can solve it."""
+
+    conflict: ClassifiedConflict = Field(description="The conflict, copied from 02")
+    earlier_attempts: list[RejectedAttempt] = Field(
+        default_factory=list,
+        description="Manoeuvres rejected before the options ran out, oldest first",
+    )
+
+    @property
+    def conflict_id(self) -> str:
+        return self.conflict.conflict_id
+
+
 class SafetyValidationOutput(BaseModel):
-    """Content of ``04_safety_validation.json``: one decision per manoeuvre.
+    """Content of ``04_safety_validation.json``: one decision per manoeuvre, and the conflicts
+    that got no manoeuvre.
 
     Self-contained input of Tactical Resolution on a retry.
     """
@@ -727,6 +785,11 @@ class SafetyValidationOutput(BaseModel):
     iteration: int = Field(0, ge=0, description="Same iteration as the manoeuvres judged")
     decisions: list[ValidationDecision] = Field(
         default_factory=list, description="One decision per manoeuvre"
+    )
+    unsolved: list[UnsolvedConflict] = Field(
+        default_factory=list,
+        description="Conflicts without any allowed manoeuvre, with their rejected attempts. "
+        "They are not solved again on a retry",
     )
 
     @property
