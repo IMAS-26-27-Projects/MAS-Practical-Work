@@ -35,7 +35,9 @@ from atc_flow.models import (
     OptionsBrief,
     PolygonArea,
     PriorityAssignments,
+    RadioMessages,
     RejectedAttempt,
+    ReportTexts,
     ResolutionOptions,
     SafetyValidationOutput,
     ScenarioCheck,
@@ -433,6 +435,8 @@ LLM_OUTPUTS = [
     ManoeuvreChoices,
     VerificationReport,
     SupervisorReviews,
+    RadioMessages,
+    ReportTexts,
 ]
 
 

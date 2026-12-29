@@ -7,20 +7,53 @@ and the URV DEIM department server (``ia.deim.urv.cat``) only by editing ``.env`
 
 from __future__ import annotations
 
+import json
 import os
 from typing import Any
 
+import httpx
 from crewai import LLM
+from crewai.llms.hooks.base import BaseInterceptor
 from dotenv import load_dotenv
 
 DEFAULT_MODEL = "ollama/qwen3.5:4b"
 DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434"
 DEFAULT_TEMPERATURE = 0.2
-DEFAULT_TIMEOUT_S = 120.0
+DEFAULT_TIMEOUT_S = 30.0
+DEFAULT_OLLAMA_TIMEOUT_S = 120.0
+CALL_RETRIES = 2
+"""Extra attempts for one lost call. The URV server loses about one in five."""
 TRUE_VALUES = {"1", "true", "yes", "on"}
 
 # Load .env once on import without overriding variables already present in the environment.
 load_dotenv(override=False)
+
+
+class ToolFirst(BaseInterceptor[httpx.Request, httpx.Response]):
+    """An agent with tools must call one before it answers.
+
+    CrewAI always sends ``tool_choice="auto"``, and with the URV model half of the answers were
+    then written without the tool. ``required`` is sent only until the first result of a tool, so
+    the agent still chooses the tool and its arguments, and then answers freely.
+    """
+
+    def on_outbound(self, message: httpx.Request) -> httpx.Request:
+        if message.method != "POST":
+            return message
+        body = json.loads(message.content)
+        if not body.get("tools") or any(m["role"] == "tool" for m in body["messages"]):
+            return message
+        headers = {k: v for k, v in message.headers.items() if k.lower() != "content-length"}
+        return httpx.Request(
+            message.method,
+            message.url,
+            headers=headers,
+            content=json.dumps(body | {"tool_choice": "required"}).encode(),
+            extensions=message.extensions,
+        )
+
+    def on_inbound(self, message: httpx.Response) -> httpx.Response:
+        return message
 
 
 def _parse_temperature(raw: str | None) -> float:
@@ -35,10 +68,10 @@ def _parse_temperature(raw: str | None) -> float:
         ) from exc
 
 
-def _parse_timeout(raw: str | None) -> float:
+def _parse_timeout(raw: str | None, default: float = DEFAULT_TIMEOUT_S) -> float:
     """Parse the timeout of one LLM call, in seconds."""
     if raw is None or not raw.strip():
-        return DEFAULT_TIMEOUT_S
+        return default
     try:
         seconds = float(raw)
     except ValueError:
@@ -68,9 +101,10 @@ def get_llm(
       (optional for local Ollama).
     - ``LLM_TEMPERATURE`` (fallback ``TEMPERATURE``): sampling temperature
       (default: ``0.2``).
-    - ``LLM_TIMEOUT_S``: seconds to wait for one answer (default: ``120``). Without a limit, a
-      lost connection (e.g. the VPN goes down) blocks the flow for a long time. Only CrewAI
-      repeats a failed call, not the client as well.
+    - ``LLM_TIMEOUT_S``: seconds to wait for one answer (default: ``30``, or ``120``
+      with Ollama). A normal answer of the URV server takes 1 to 8 seconds, but some calls never
+      get one. The client repeats only that call (``CALL_RETRIES``); CrewAI would start the whole
+      task again.
     """
     resolved_model = (model if model is not None else os.getenv("MODEL", "")).strip()
     if not resolved_model:
@@ -116,9 +150,14 @@ def get_llm(
     kwargs: dict[str, Any] = {
         "model": resolved_model,
         "temperature": resolved_temperature,
-        "timeout": _parse_timeout(os.getenv("LLM_TIMEOUT_S")),
-        "max_retries": 0,
+        "timeout": _parse_timeout(
+            os.getenv("LLM_TIMEOUT_S"),
+            DEFAULT_OLLAMA_TIMEOUT_S if is_ollama else DEFAULT_TIMEOUT_S,
+        ),
+        "max_retries": CALL_RETRIES,
     }
+    if is_openai:
+        kwargs["interceptor"] = ToolFirst()
     if resolved_base_url is not None:
         kwargs["base_url"] = resolved_base_url
     if resolved_api_key is not None:

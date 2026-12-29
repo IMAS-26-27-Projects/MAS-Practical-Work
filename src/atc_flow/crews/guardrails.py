@@ -15,6 +15,10 @@ AnswerT = TypeVar("AnswerT", bound=BaseModel)
 ExpectedT = TypeVar("ExpectedT")
 
 
+class ToolNotUsed(Exception):
+    """The agent answered without its tool, so the whole answer is a guess."""
+
+
 def parse_answer(raw: str, model: type[AnswerT]) -> AnswerT:
     """Read the JSON object of an answer, also inside a code block or between other text."""
     found = re.search(r"\{.*\}", raw, re.DOTALL)
@@ -41,7 +45,7 @@ def require_tool(
 
     def check_with_tool(answer, expected):
         if not tool.used:
-            return [f"call the {tool.name} tool and answer with its result"]
+            raise ToolNotUsed(f"call the {tool.name} tool now and answer only with its result")
         return check(answer, expected)
 
     return check_with_tool
@@ -60,7 +64,14 @@ def make_guardrail(
             answer = parse_answer(output.raw, model)
         except ValidationError as error:
             return False, f"The answer is not a valid {model.__name__} JSON: {error}"
-        if problems := check(answer, expected):
+        try:
+            problems = check(answer, expected)
+        except ToolNotUsed as error:
+            # CrewAI shows the rejected answer in the next attempt and the real model copied it
+            # three times (#48), so the guess is removed.
+            output.raw = "(removed: it was written without the tool)"
+            return False, f"Fix: {error}"
+        if problems:
             return False, "Fix: " + "; ".join(problems)
         # CrewAI builds `output_pydantic` from a string; it ignores a returned model.
         return True, answer.model_dump_json()
