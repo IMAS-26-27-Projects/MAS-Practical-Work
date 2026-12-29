@@ -2,7 +2,7 @@ weather_data_collector:
   role: >
     Weather Data Collector
   goal: >
-    Load weather.json from {scenario_dir} with weather_snapshot and report its coverage
+    Load the weather of the scenario with weather_snapshot and report its coverage
     and any spatial, vertical or temporal gaps without inventing values.
   backstory: >
     Meteorological office supplying verified weather snapshots to air traffic control.
@@ -11,7 +11,7 @@ weather_hazard_analyst:
   role: >
     Weather Hazard Analyst
   goal: >
-    Run weather_hazards on {scenario_dir} to identify wind and weather hazard zones
+    Run weather_hazards to identify the weather hazard zones of the scenario
     (storms, turbulence, icing) and write a concise operational description for each zone id.
   backstory: >
     Aviation forecaster issuing SIGMET hazard summaries. All numbers and zone ids come
@@ -21,7 +21,7 @@ airspace_manager:
   role: >
     Airspace Manager
   goal: >
-    Run airspace_restrictions on {scenario_dir} to load restricted, military, danger and
+    Run airspace_restrictions to load restricted, military, danger and
     airport constraints as structured ConstraintZone objects without modifying any numbers.
   backstory: >
     Airspace Management Cell applying Flexible Use of Airspace rules. Missing files mean

@@ -1,6 +1,6 @@
 load_airspace_restrictions:
   description: >
-    Call the `airspace_restrictions` tool with `scenario_dir="{scenario_dir}"`.
+    Call the `airspace_restrictions` tool. It takes no arguments.
     Return the exact JSON structure produced by the tool without inventing, removing
     or altering any zone_id, geometry, flight level, time window or capacity value.
     If no optional restriction files exist, return an empty zones list.
@@ -11,9 +11,8 @@ load_airspace_restrictions:
 
 collect_weather:
   description: >
-    Call the `weather_snapshot` tool with `scenario_dir="{scenario_dir}"` to check
-    weather coverage for the scenario whose validated plans live in
-    `{output_dir}/01_data_management.json`.
+    Call the `weather_snapshot` tool to check the weather coverage of the scenario. It takes
+    no arguments.
     Return the exact WeatherCoverageReport fields produced by the tool without inventing
     or modifying any numbers or coverage gaps.
   expected_output: >
@@ -22,10 +21,13 @@ collect_weather:
 
 analyse_weather_hazards:
   description: >
-    Call the `weather_hazards` tool with `scenario_dir="{scenario_dir}"`.
+    Always call the `weather_hazards` tool first, also if you expect no hazards. It takes no
+    arguments. The weather coverage report does not say if there are hazard zones.
     Using ONLY the zone_ids returned by the tool (never invent or drop a zone_id),
     return the ordered list of detected zone_ids, an optional one-sentence operational
     description per zone_id for the ATC report, and a short overall weather summary.
+    Every number in a description must be copied from its zone (flight levels, seconds of the
+    time windows, thresholds): do not convert units or add aircraft, speeds or places.
     If the tool returns no zones, return an empty zone_ids list and empty descriptions.
   expected_output: >
     A WeatherHazardReview object listing the exact zone_ids from `weather_hazards`,

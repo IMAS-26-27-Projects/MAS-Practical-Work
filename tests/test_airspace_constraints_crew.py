@@ -20,9 +20,10 @@ from atc_flow.crews.airspace_constraints_crew import (
     run_airspace_constraints_crew,
 )
 from atc_flow.crews.airspace_constraints_crew.airspace_constraints_crew import (
-    validate_coverage_output,
-    validate_hazard_review_output,
-    validate_restrictions_output,
+    check_coverage,
+    check_hazard_review,
+    check_restrictions,
+    invented_numbers,
 )
 from atc_flow.main import ATCFlow
 from atc_flow.models import (
@@ -35,6 +36,7 @@ from atc_flow.models import (
 from atc_flow.tools.airspace_constraints import (
     AirspaceRestrictionsResult,
     WeatherCoverageReport,
+    analyse_weather_hazards,
     build_airspace_restriction_zones,
     check_weather_snapshot,
 )
@@ -195,92 +197,109 @@ def test_crew_wires_tools_async_context_and_output_pydantic() -> None:
 # ------------------------------------------------------------------------ guardrails (no LLM)
 
 
-def test_guardrail_coverage_accepts_matching_and_rejects_invented(tmp_path: Path) -> None:
+def test_coverage_check_accepts_matching_and_rejects_invented(tmp_path: Path) -> None:
     scenario = _make_scenario_with_optionals(tmp_path)
     expected = check_weather_snapshot(scenario)
+    assert check_coverage(expected, expected) == []
 
-    ok, _ = validate_coverage_output(SimpleNamespace(pydantic=expected), str(scenario))
-    assert ok is True
+    for changed, field in [
+        ({"present": False}, "present"),
+        ({"grid_point_count": 99}, "grid_point_count"),
+        ({"pressure_levels_hpa": [200]}, "pressure_levels_hpa"),
+        ({"coverage_gaps": ["invented gap"]}, "coverage_gaps"),
+    ]:
+        (problem,) = check_coverage(expected.model_copy(update=changed), expected)
+        assert field in problem
 
-    fake = expected.model_copy(update={"grid_point_count": 99})
-    ok, msg = validate_coverage_output(SimpleNamespace(pydantic=fake), str(scenario))
-    assert ok is False
-    assert "grid_point_count" in msg
-
-    # Wrong gap count is rejected, while rephrased gap wording with the same count is accepted.
-    invented_gap = expected.model_copy(update={"coverage_gaps": ["invented gap"]})
-    ok, msg = validate_coverage_output(SimpleNamespace(pydantic=invented_gap), str(scenario))
-    assert ok is False
-    assert "coverage_gaps" in msg
-
-    weather_path = scenario / WEATHER_FILE
-    weather = json.loads(weather_path.read_text(encoding="utf-8"))
-    for gp in weather["grid_points"]:
-        gp["hourly"][0]["cape_j_kg"] = None
-    weather_path.write_text(json.dumps(weather), encoding="utf-8")
-    expected_with_gap = check_weather_snapshot(scenario)
-    assert len(expected_with_gap.coverage_gaps) == 1
-    rephrased = expected_with_gap.model_copy(update={"coverage_gaps": ["CAPE missing in hour 0"]})
-    ok, _ = validate_coverage_output(SimpleNamespace(pydantic=rephrased), str(scenario))
-    assert ok is True
+    # Other words for the same number of gaps are fine.
+    with_gap = expected.model_copy(update={"coverage_gaps": ["data gap: missing CAPE"]})
+    rephrased = expected.model_copy(update={"coverage_gaps": ["CAPE missing in hour 0"]})
+    assert check_coverage(rephrased, with_gap) == []
 
 
-def test_guardrail_hazard_review_accepts_matching_and_rejects_invented_ids(tmp_path: Path) -> None:
-    scenario = _make_scenario_with_optionals(tmp_path)
+def test_hazard_check_rejects_invented_zones(tmp_path: Path) -> None:
+    zones = analyse_weather_hazards(_make_scenario_with_optionals(tmp_path)).zones
+    assert check_hazard_review(WeatherHazardReview(zone_ids=["WX1"]), zones) == []
 
-    valid = WeatherHazardReview(
-        zone_ids=["WX1"],
-        descriptions={"WX1": "Convective storm cell with 20 NM avoidance buffer."},
-        summary="One convective storm cell detected.",
-    )
-    ok, _ = validate_hazard_review_output(SimpleNamespace(pydantic=valid), str(scenario))
-    assert ok is True
+    (problem,) = check_hazard_review(WeatherHazardReview(zone_ids=["WX1", "WX99"]), zones)
+    assert "zone_ids" in problem
+    assert check_hazard_review(WeatherHazardReview(), zones)
 
-    invented = WeatherHazardReview(zone_ids=["WX1", "WX99"])
-    ok, msg = validate_hazard_review_output(SimpleNamespace(pydantic=invented), str(scenario))
-    assert ok is False
-    assert "zone_ids" in msg
+    answer = WeatherHazardReview(zone_ids=["WX1"], descriptions={"WX99": "Storm."})
+    (problem,) = check_hazard_review(answer, zones)
+    assert "WX99" in problem
 
 
-def test_guardrail_restrictions_accepts_matching_and_rejects_altered_numbers(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("description", "invented"),
+    [
+        ("Convective storm cell with 20 NM avoidance buffer.", []),
+        ("WX1: storm from FL0 to FL450, active 0-3,600 s, high severity.", []),
+        ("Storm up to flight level 450.0.", []),
+        ("Tornado from FL990 near AC77, 999 kt", ["990", "999", "AC77"]),
+        ("Storm near AC1.", ["AC1"]),  # the 1 of WX1 does not make AC1 known
+    ],
+)
+def test_hazard_check_rejects_numbers_that_are_not_in_the_zone(
+    tmp_path: Path, description: str, invented: list[str]
 ) -> None:
-    scenario = _make_scenario_with_optionals(tmp_path)
-    expected_zones = build_airspace_restriction_zones(scenario)
+    zones = analyse_weather_hazards(_make_scenario_with_optionals(tmp_path)).zones
+    assert invented_numbers(description, zones[0]) == invented
 
-    valid = AirspaceRestrictionsResult(zones=expected_zones)
-    ok, _ = validate_restrictions_output(SimpleNamespace(pydantic=valid), str(scenario))
-    assert ok is True
+    answer = WeatherHazardReview(zone_ids=["WX1"], descriptions={"WX1": description})
+    assert bool(check_hazard_review(answer, zones)) == bool(invented)
 
-    tampered_zones = [
-        z.model_copy(update={"lower_fl": 100}) if z.zone_id == "R12" else z for z in expected_zones
+
+def test_restrictions_check_rejects_altered_numbers(tmp_path: Path) -> None:
+    expected = build_airspace_restriction_zones(_make_scenario_with_optionals(tmp_path))
+    assert check_restrictions(AirspaceRestrictionsResult(zones=expected), expected) == []
+
+    tampered = [
+        z.model_copy(update={"lower_fl": 100}) if z.zone_id == "R12" else z for z in expected
     ]
-    ok, msg = validate_restrictions_output(
-        SimpleNamespace(pydantic=AirspaceRestrictionsResult(zones=tampered_zones)), str(scenario)
+    (problem,) = check_restrictions(AirspaceRestrictionsResult(zones=tampered), expected)
+    assert "R12" in problem
+    assert check_restrictions(AirspaceRestrictionsResult(), expected)
+
+
+def _right_answers(scenario: Path) -> list[str]:
+    """The answer of each task, in the order of the crew."""
+    return [
+        AirspaceRestrictionsResult(
+            zones=build_airspace_restriction_zones(scenario)
+        ).model_dump_json(),
+        check_weather_snapshot(scenario).model_dump_json(),
+        WeatherHazardReview(
+            zone_ids=[z.zone_id for z in analyse_weather_hazards(scenario).zones]
+        ).model_dump_json(),
+    ]
+
+
+@pytest.mark.parametrize("optionals", [True, False])
+def test_guardrails_require_the_tool_call(tmp_path: Path, optionals: bool) -> None:
+    """A right answer is only accepted after the call, also "no zones" (it was right by luck)."""
+    scenario = (
+        _make_scenario_with_optionals(tmp_path) if optionals else SCENARIOS_DIR / "sample_conflict"
     )
-    assert ok is False
-    assert "R12" in msg
+    crew = AirspaceConstraintsCrew(scenario).crew()
+    for task, answer in zip(crew.tasks, _right_answers(scenario), strict=True):
+        (tool,) = task.agent.tools
+        ok, message = task.guardrail(SimpleNamespace(raw=answer))
+        assert not ok
+        assert tool.name in message
+
+        tool.run()
+        ok, _ = task.guardrail(SimpleNamespace(raw=answer))
+        assert ok
 
 
 def test_guardrails_reject_missing_scenario_dir() -> None:
     """Without scenario_dir, guardrails must fail instead of accepting invented outputs."""
-    ok, msg = validate_coverage_output(
-        SimpleNamespace(pydantic=WeatherCoverageReport(present=False)), None
-    )
-    assert ok is False
-    assert "scenario_dir" in msg
-
-    ok, msg = validate_hazard_review_output(
-        SimpleNamespace(pydantic=WeatherHazardReview(zone_ids=["FAKE1"])), None
-    )
-    assert ok is False
-    assert "scenario_dir" in msg
-
-    ok, msg = validate_restrictions_output(
-        SimpleNamespace(pydantic=AirspaceRestrictionsResult(zones=[])), None
-    )
-    assert ok is False
-    assert "scenario_dir" in msg
+    answer = WeatherHazardReview(zone_ids=["FAKE1"]).model_dump_json()
+    for task in AirspaceConstraintsCrew().crew().tasks:
+        ok, message = task.guardrail(SimpleNamespace(raw=answer))
+        assert not ok
+        assert "scenario_dir" in message
 
 
 # ------------------------------------------------------------------------ merge & flow fallback

@@ -9,9 +9,10 @@ Design rules enforced here:
   ``collect_weather`` (Weather Data Collector) run with ``async_execution=True`` concurrently,
   followed by ``analyse_weather_hazards`` (Weather Hazard Analyst, ``context=[collect_weather]``).
   Python code merges the results into ``01b``.
-- **Numbers come from tools, decisions/descriptions come from agents**: guardrails verify
-  every structured output against the deterministic tool output so no agent can invent or
-  alter coordinates, flight levels, wind speeds, time windows or zone ids.
+- **Numbers come from tools, decisions/descriptions come from agents**: each agent must have
+  called its tool, and the guardrails compare every answer with the result of the tools, so no
+  agent can invent or alter coordinates, flight levels, time windows or zone ids. The numbers
+  in a description must be in its zone.
 - **Standalone execution**: :func:`run_airspace_constraints_crew` reads
   ``01_data_management.json`` via :func:`read_output` and writes
   ``01b_airspace_constraints.json`` via :func:`write_output`.
@@ -19,19 +20,21 @@ Design rules enforced here:
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
-from typing import Any
 
-from crewai import Agent, Crew, Process, Task, TaskOutput
+from crewai import Agent, Crew, Process, Task
 from crewai.agents.agent_builder.base_agent import BaseAgent
-from crewai.project import CrewBase, agent, before_kickoff, crew, task
-from pydantic import BaseModel, Field, ValidationError
+from crewai.project import CrewBase, agent, crew, task
+from pydantic import BaseModel, Field
 
+from atc_flow.crews.guardrails import GUARDRAIL_RETRIES, make_guardrail, require_tool
 from atc_flow.llm import get_llm
 from atc_flow.models import (
     AIRSPACE_CONSTRAINTS_FILE,
     DATA_MANAGEMENT_FILE,
     AirspaceConstraintsOutput,
+    ConstraintZone,
     DataManagementOutput,
     read_output,
     write_output,
@@ -47,6 +50,7 @@ from atc_flow.tools.airspace_constraints import (
     build_airspace_restriction_zones,
     check_weather_snapshot,
 )
+from atc_flow.tools.data_management import ScenarioTool
 
 
 class WeatherHazardReview(BaseModel):
@@ -66,128 +70,91 @@ class WeatherHazardReview(BaseModel):
     summary: str = Field("", description="One-sentence summary of the weather situation")
 
 
-def _parse_task_output(result: TaskOutput, model_cls: type[BaseModel]) -> Any | None:
-    """Return ``result.pydantic`` if present, else parse JSON from ``result.raw``.
-
-    In CrewAI 1.15.x, task guardrails may run before ``output_pydantic`` populates
-    ``result.pydantic``, so parsing ``result.raw`` handles both execution paths.
-    """
-    if isinstance(getattr(result, "pydantic", None), model_cls):
-        return result.pydantic
-    raw = (getattr(result, "raw", "") or "").strip()
-    if raw.startswith("```"):
-        lines = raw.splitlines()
-        raw = "\n".join(line for line in lines if not line.strip().startswith("```")).strip()
-    if not raw:
-        return None
-    try:
-        return model_cls.model_validate_json(raw)
-    except ValidationError:
-        return None
+# --------------------------------------------------------------------------- checks
 
 
-def validate_coverage_output(
-    result: TaskOutput, scenario_dir: str | None = None
-) -> tuple[bool, Any]:
-    """Guardrail for ``collect_weather``: output must match ``check_weather_snapshot``."""
-    model = _parse_task_output(result, WeatherCoverageReport)
-    if not isinstance(model, WeatherCoverageReport):
-        return (False, "Output must be a valid WeatherCoverageReport JSON object.")
-    if not scenario_dir:
-        return (False, "scenario_dir is required to validate WeatherCoverageReport against tools.")
-    expected = check_weather_snapshot(scenario_dir)
-    if model.present != expected.present:
-        return (
-            False,
-            f"present must be {expected.present} (matches weather_snapshot tool).",
-        )
-    if model.grid_point_count != expected.grid_point_count:
-        return (
-            False,
-            f"grid_point_count must be {expected.grid_point_count}, got {model.grid_point_count}.",
-        )
-    if sorted(model.pressure_levels_hpa) != sorted(expected.pressure_levels_hpa):
-        return (
-            False,
-            f"pressure_levels_hpa must match tool output {expected.pressure_levels_hpa}.",
-        )
-    if len(model.coverage_gaps) != len(expected.coverage_gaps):
-        return (
-            False,
-            f"coverage_gaps must contain {len(expected.coverage_gaps)} item(s) "
-            f"(matches weather_snapshot tool), got {len(model.coverage_gaps)}.",
-        )
-    return (True, model.model_dump_json())
+def check_coverage(answer: WeatherCoverageReport, expected: WeatherCoverageReport) -> list[str]:
+    """What is wrong with the answer of WDC. Empty list = valid."""
+    problems = []
+    if answer.present != expected.present:
+        problems.append(f"present must be {str(expected.present).lower()}")
+    if answer.grid_point_count != expected.grid_point_count:
+        problems.append(f"grid_point_count must be {expected.grid_point_count}")
+    if sorted(answer.pressure_levels_hpa) != sorted(expected.pressure_levels_hpa):
+        problems.append(f"pressure_levels_hpa must be {expected.pressure_levels_hpa}")
+    # Only the count: the wording may change, and code writes the gaps of 01b.
+    if len(answer.coverage_gaps) != len(expected.coverage_gaps):
+        problems.append(f"coverage_gaps must have {len(expected.coverage_gaps)} item(s)")
+    return problems
 
 
-def validate_hazard_review_output(
-    result: TaskOutput, scenario_dir: str | None = None
-) -> tuple[bool, Any]:
-    """Guardrail for ``analyse_weather_hazards``: zone ids must match ``weather_hazards``."""
-    model = _parse_task_output(result, WeatherHazardReview)
-    if not isinstance(model, WeatherHazardReview):
-        return (False, "Output must be a valid WeatherHazardReview JSON object.")
-    if not scenario_dir:
-        return (False, "scenario_dir is required to validate WeatherHazardReview against tools.")
-    expected_ids = [z.zone_id for z in analyse_weather_hazards(scenario_dir).zones]
-    if sorted(model.zone_ids) != sorted(expected_ids):
-        return (
-            False,
-            f"zone_ids must match weather_hazards tool output {expected_ids}, "
-            f"got {model.zone_ids}.",
-        )
-    unknown = set(model.descriptions) - set(expected_ids)
-    if unknown:
-        return (False, f"descriptions contains unknown zone_ids: {sorted(unknown)}.")
-    return (True, model.model_dump_json())
+# A number, with the letters written before it: "FL163", "WX1", "AC77", "20".
+_NUMBER = re.compile(r"([A-Za-z]*)[-_]?(\d+(?:\.\d+)?)")
 
 
-def validate_restrictions_output(
-    result: TaskOutput, scenario_dir: str | None = None
-) -> tuple[bool, Any]:
-    """Guardrail for ``load_airspace_restrictions``: zones must match ``airspace_restrictions``."""
-    model = _parse_task_output(result, AirspaceRestrictionsResult)
-    if not isinstance(model, AirspaceRestrictionsResult):
-        return (False, "Output must be a valid AirspaceRestrictionsResult JSON object.")
-    if not scenario_dir:
-        return (
-            False,
-            "scenario_dir is required to validate AirspaceRestrictionsResult against tools.",
-        )
-    expected = build_airspace_restriction_zones(scenario_dir)
-    if [z.zone_id for z in sorted(model.zones, key=lambda z: z.zone_id)] != [
-        z.zone_id for z in expected
-    ]:
-        return (
-            False,
-            f"zone_ids must match airspace_restrictions tool output "
-            f"{[z.zone_id for z in expected]}.",
-        )
-    by_id = {z.zone_id: z for z in expected}
-    for zone in model.zones:
-        ref = by_id[zone.zone_id]
-        if (
-            zone.type != ref.type
-            or zone.source != ref.source
-            or zone.geometry != ref.geometry
-            or zone.lower_fl != ref.lower_fl
-            or zone.upper_fl != ref.upper_fl
-            or zone.time_windows != ref.time_windows
-            or zone.affected_movements != ref.affected_movements
-            or zone.max_movements_per_hour != ref.max_movements_per_hour
-        ):
-            return (
-                False,
-                f"Zone {zone.zone_id!r} values do not match airspace_restrictions tool output; "
-                "do not alter any numbers or geometry.",
+def _numbers(text: str) -> set[str]:
+    """Numbers and ids with a number. The same value always looks the same: ``FL080``, ``80`` and
+    ``80.0``, or ``10,800`` and ``10800``."""
+    text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
+    return {
+        ("" if letters.upper() == "FL" else letters.upper()) + f"{float(number):.10g}"
+        for letters, number in _NUMBER.findall(text)
+    }
+
+
+def invented_numbers(description: str, zone: ConstraintZone) -> list[str]:
+    """Numbers and ids of ``description`` that are not in ``zone``."""
+    return sorted(_numbers(description) - _numbers(zone.model_dump_json()))
+
+
+def check_hazard_review(answer: WeatherHazardReview, expected: list[ConstraintZone]) -> list[str]:
+    """What is wrong with the answer of WHA. Empty list = valid."""
+    zones = {z.zone_id: z for z in expected}
+    problems = []
+    if sorted(answer.zone_ids) != sorted(zones):
+        problems.append(f"zone_ids must be {list(zones)}")
+    if unknown := sorted(set(answer.descriptions) - set(zones)):
+        problems.append(f"descriptions has unknown zones: {', '.join(unknown)}")
+    for zone_id, description in answer.descriptions.items():
+        if zone_id in zones and (invented := invented_numbers(description, zones[zone_id])):
+            problems.append(
+                f"the description of {zone_id} has values that are not in the zone: "
+                f"{', '.join(invented)}"
             )
-    return (True, model.model_dump_json())
+    return problems
+
+
+def check_restrictions(
+    answer: AirspaceRestrictionsResult, expected: list[ConstraintZone]
+) -> list[str]:
+    """What is wrong with the answer of AM. Empty list = valid."""
+    zones = {z.zone_id: z for z in expected}
+    if sorted(z.zone_id for z in answer.zones) != sorted(zones):
+        return [f"the zone_ids must be {list(zones)}"]
+    # The wording of the description and the severity are not compared: code writes 01b.
+    free = {"description", "severity"}
+    return [
+        f"zone {z.zone_id} is not as in the tool: do not change any number or geometry"
+        for z in answer.zones
+        if z.model_dump(exclude=free) != zones[z.zone_id].model_dump(exclude=free)
+    ]
+
+
+def _no_scenario(_output):
+    return False, "scenario_dir is required to check the answer against the tools."
+
+
+# --------------------------------------------------------------------------- crew
 
 
 @CrewBase
 class AirspaceConstraintsCrew:
     """Turn the weather, the restricted zones and the airport constraints into wind per flight
-    level and constraint zones."""
+    level and constraint zones.
+
+    ``scenario_dir`` gives the tools their folder and the guardrails the expected answers. Without
+    it no answer is accepted.
+    """
 
     agents: list[BaseAgent]
     tasks: list[Task]
@@ -195,20 +162,29 @@ class AirspaceConstraintsCrew:
     agents_config = "config/agents.yaml"
     tasks_config = "config/tasks.yaml"
 
-    def __init__(self) -> None:
-        self._scenario_dir: str | None = None
+    def __init__(self, scenario_dir: str | Path = "") -> None:
+        self.scenario_dir = str(scenario_dir)
 
-    @before_kickoff
-    def _capture_inputs(self, inputs: dict[str, Any] | None) -> dict[str, Any] | None:
-        if inputs and "scenario_dir" in inputs:
-            self._scenario_dir = str(inputs["scenario_dir"])
-        return inputs
+    def _checked(self, model, check, expected, tool: ScenarioTool) -> dict:
+        """Task settings of a structured answer with its guardrail. ``expected`` is the function
+        that gives the result of the tool. The agent must have called ``tool``: with the real
+        model, the Weather Hazard Analyst sometimes answered "no zones" without it.
+        """
+        guardrail = _no_scenario
+        if self.scenario_dir:
+            check = require_tool(tool, check)
+            guardrail = make_guardrail(model, check, expected(self.scenario_dir))
+        return {
+            "output_pydantic": model,
+            "guardrail": guardrail,
+            "guardrail_max_retries": GUARDRAIL_RETRIES,
+        }
 
     @agent
     def airspace_manager(self) -> Agent:
         return Agent(
             config=self.agents_config["airspace_manager"],  # type: ignore[index]
-            tools=[AirspaceRestrictionTool()],
+            tools=[AirspaceRestrictionTool(scenario_dir=self.scenario_dir)],
             llm=get_llm(),
         )
 
@@ -216,7 +192,7 @@ class AirspaceConstraintsCrew:
     def weather_data_collector(self) -> Agent:
         return Agent(
             config=self.agents_config["weather_data_collector"],  # type: ignore[index]
-            tools=[WeatherSnapshotTool()],
+            tools=[WeatherSnapshotTool(scenario_dir=self.scenario_dir)],
             llm=get_llm(),
         )
 
@@ -224,7 +200,7 @@ class AirspaceConstraintsCrew:
     def weather_hazard_analyst(self) -> Agent:
         return Agent(
             config=self.agents_config["weather_hazard_analyst"],  # type: ignore[index]
-            tools=[WeatherHazardTool()],
+            tools=[WeatherHazardTool(scenario_dir=self.scenario_dir)],
             llm=get_llm(),
         )
 
@@ -233,8 +209,12 @@ class AirspaceConstraintsCrew:
         return Task(
             config=self.tasks_config["load_airspace_restrictions"],  # type: ignore[index]
             async_execution=True,
-            output_pydantic=AirspaceRestrictionsResult,
-            guardrail=lambda result: validate_restrictions_output(result, self._scenario_dir),
+            **self._checked(
+                AirspaceRestrictionsResult,
+                check_restrictions,
+                build_airspace_restriction_zones,
+                self.airspace_manager().tools[0],
+            ),
         )
 
     @task
@@ -242,8 +222,12 @@ class AirspaceConstraintsCrew:
         return Task(
             config=self.tasks_config["collect_weather"],  # type: ignore[index]
             async_execution=True,
-            output_pydantic=WeatherCoverageReport,
-            guardrail=lambda result: validate_coverage_output(result, self._scenario_dir),
+            **self._checked(
+                WeatherCoverageReport,
+                check_coverage,
+                check_weather_snapshot,
+                self.weather_data_collector().tools[0],
+            ),
         )
 
     @task
@@ -251,8 +235,12 @@ class AirspaceConstraintsCrew:
         return Task(
             config=self.tasks_config["analyse_weather_hazards"],  # type: ignore[index]
             context=[self.collect_weather()],
-            output_pydantic=WeatherHazardReview,
-            guardrail=lambda result: validate_hazard_review_output(result, self._scenario_dir),
+            **self._checked(
+                WeatherHazardReview,
+                check_hazard_review,
+                lambda folder: analyse_weather_hazards(folder).zones,
+                self.weather_hazard_analyst().tools[0],
+            ),
         )
 
     @crew
@@ -305,11 +293,7 @@ def run_airspace_constraints_crew(
     data = read_output(out_path / DATA_MANAGEMENT_FILE, DataManagementOutput)
     resolved_scenario = str(scenario_dir or data.scenario_dir)
 
-    result = (
-        AirspaceConstraintsCrew()
-        .crew()
-        .kickoff(inputs={"scenario_dir": resolved_scenario, "output_dir": str(out_path)})
-    )
+    result = AirspaceConstraintsCrew(resolved_scenario).crew().kickoff()
     hazard_review = result.pydantic if isinstance(result.pydantic, WeatherHazardReview) else None
     constraints = merge_crew_outputs(resolved_scenario, hazard_review=hazard_review)
     write_output(out_path / AIRSPACE_CONSTRAINTS_FILE, constraints)
