@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from itertools import combinations
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -41,7 +41,9 @@ VERTICAL_SEPARATION_FT = 1000.0
 
 class Aircraft(BaseModel):
     id: str
-    speed_kt: float = Field(gt=0, description="Cruise ground speed in knots")
+    speed_kt: float = Field(
+        gt=0, description="Cruise true airspeed in knots (ground speed without wind)"
+    )
 
 
 class FlightPlan(BaseModel):
@@ -139,19 +141,43 @@ def load_flight_plans(path: str | Path) -> list[FlightPlan]:
 Point = tuple[float, float]
 
 
-def project(graph: nx.Graph, latitude: float, longitude: float) -> Point:
-    """Local plane in nautical miles: equirectangular projection centred on the mean of all
-    graph nodes. Everything that is compared with a trajectory must use it."""
+def projection(graph: nx.Graph) -> Callable[[float, float], Point]:
+    """The function of :func:`project` for this graph. To project many points, get it once: the
+    centre of the map is then calculated only once."""
     latitudes = [float(n["latitude"]) for n in graph.nodes.values()]
     longitudes = [float(n["longitude"]) for n in graph.nodes.values()]
     lat0 = sum(latitudes) / len(latitudes)
     lon0 = sum(longitudes) / len(longitudes)
-    return (longitude - lon0) * 60.0 * math.cos(math.radians(lat0)), (latitude - lat0) * 60.0
+    cos_lat0 = math.cos(math.radians(lat0))
+
+    def to_plane(latitude: float, longitude: float) -> Point:
+        return (longitude - lon0) * 60.0 * cos_lat0, (latitude - lat0) * 60.0
+
+    return to_plane
+
+
+def project(graph: nx.Graph, latitude: float, longitude: float) -> Point:
+    """Local plane in nautical miles: equirectangular projection centred on the mean of all
+    graph nodes. Everything that is compared with a trajectory must use it."""
+    return projection(graph)(latitude, longitude)
 
 
 def node_position(graph: nx.Graph, node_id: str) -> Point:
     node = graph.nodes[node_id]
     return project(graph, float(node["latitude"]), float(node["longitude"]))
+
+
+def _nearest(samples: Sequence[WindSample], distance: Callable[[WindSample], float]):
+    """All the samples at the shortest distance."""
+    distances = [distance(s) for s in samples]
+    shortest = min(distances)
+    return [s for s, d in zip(samples, distances, strict=True) if d == shortest]
+
+
+def wind_at_level(wind: Sequence[WindSample], altitude_ft: float) -> Sequence[WindSample]:
+    """The samples of the flight level nearest to ``altitude_ft``."""
+    target_fl = altitude_ft / 100.0
+    return _nearest(wind, lambda s: abs(s.flight_level - target_fl)) if wind else wind
 
 
 def _nearest_wind(
@@ -161,19 +187,18 @@ def _nearest_wind(
     graph: nx.Graph,
     wind: Sequence[WindSample],
 ) -> WindSample:
-    """Pick the wind sample closest in flight level, then time, then horizontal distance."""
-    target_fl = altitude_ft / 100.0
-    mx, my = midpoint
+    """Pick the wind sample closest in flight level, then time, then horizontal distance.
 
-    def _key(sample: WindSample) -> tuple[float, float, float]:
-        sx, sy = project(graph, sample.position.latitude, sample.position.longitude)
-        return (
-            abs(sample.flight_level - target_fl),
-            abs(sample.time_s - time_s),
-            math.hypot(sx - mx, sy - my),
-        )
-
-    return min(wind, key=_key)
+    Only the samples of that level and hour are projected: real weather has thousands of samples
+    and the search of manoeuvres calls the detector many times.
+    """
+    samples = wind_at_level(wind, altitude_ft)
+    samples = _nearest(samples, lambda s: abs(s.time_s - time_s))
+    to_plane = projection(graph)
+    return min(
+        samples,
+        key=lambda s: math.dist(to_plane(s.position.latitude, s.position.longitude), midpoint),
+    )
 
 
 def segment_ground_speed_kt(
@@ -239,6 +264,7 @@ def build_trajectory(
     tas_kt = plan.cruise_speed_kt or aircraft.speed_kt
     hold_index = plan.route.index(plan.hold_node, 1) if plan.hold_node is not None else None
     trajectory: list[TrajectoryPoint] = []
+    level_wind = wind_at_level(wind, plan.cruise_altitude_ft)  # the same for every segment
     current_time = plan.departure_time_s
     for i, node_id in enumerate(plan.route):
         x_nm, y_nm = node_position(graph, node_id)
@@ -263,7 +289,7 @@ def build_trajectory(
                 plan.cruise_altitude_ft,
                 current_time,
                 graph,
-                wind,
+                level_wind,
             )
             current_time += distance_nm / ground_speed_kt * 3600.0
     return trajectory

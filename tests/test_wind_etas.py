@@ -2,19 +2,23 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import pytest
 
 from atc_flow.models import AirspaceConstraintsOutput, LatLon, WindSample, write_output
+from atc_flow.tools import conflict_detection
 from atc_flow.tools.airspace_constraints import build_airspace_constraints
 from atc_flow.tools.conflict_detection import (
     Aircraft,
     FlightPlan,
+    _nearest_wind,
     build_trajectory,
     detect_conflicts,
     detect_conflicts_in_scenario,
     load_airspace_graph,
+    project,
 )
 from atc_flow.tools.data_management import prepare_scenario
 from atc_flow.tools.severity import detect_with_context
@@ -86,6 +90,48 @@ def test_wind_selects_nearest_flight_level() -> None:
     ]
     traj = build_trajectory(plan, ac, graph, wind=wind)
     assert traj[-1].time_s == pytest.approx(270.0)
+
+
+def test_wind_is_chosen_by_level_then_hour_then_distance() -> None:
+    """The filters choose the same sample as the full comparison, also when there are ties."""
+    graph = load_airspace_graph(WIND_CONFLICT / "airspace.graphml")
+    wind = build_airspace_constraints(WIND_CONFLICT).wind
+    assert len({w.flight_level for w in wind}) > 1
+    assert len({w.time_s for w in wind}) > 1
+    for altitude_ft in (24000, 30000, 34400, 41000):
+        for time_s in (0, 1799, 1800, 1801, 9000):
+            for midpoint in ((0.0, 0.0), (12.5, -7.0), (-300.0, 40.0)):
+
+                def key(sample, level=altitude_ft / 100, time_s=time_s, midpoint=midpoint):
+                    place = project(graph, sample.position.latitude, sample.position.longitude)
+                    return (
+                        abs(sample.flight_level - level),
+                        abs(sample.time_s - time_s),
+                        math.dist(place, midpoint),
+                    )
+
+                chosen = _nearest_wind(midpoint, altitude_ft, time_s, graph, wind)
+                assert key(chosen) == min(map(key, wind))
+
+
+def test_only_the_wind_of_the_nearest_level_and_hour_is_projected(monkeypatch) -> None:
+    """Projecting every sample made the manoeuvre search take minutes with real weather."""
+    graph = load_airspace_graph(WIND_CONFLICT / "airspace.graphml")
+    wind = build_airspace_constraints(WIND_CONFLICT).wind
+    projected = []
+    real_to_plane = conflict_detection.projection(graph)
+
+    def counting(_graph):
+        def to_plane(latitude, longitude):
+            projected.append((latitude, longitude))
+            return real_to_plane(latitude, longitude)
+
+        return to_plane
+
+    monkeypatch.setattr(conflict_detection, "projection", counting)
+    _nearest_wind((0.0, 0.0), 30000, 0, graph, wind)
+    points = {(w.position.latitude, w.position.longitude) for w in wind}
+    assert len(projected) == len(points) < len(wind)
 
 
 def test_headwind_exceeding_tas_raises_value_error() -> None:
