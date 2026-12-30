@@ -146,7 +146,8 @@ def test_files_of_different_runs_are_refused(solved, tmp_path):
         load_report_case(tmp_path)
 
 
-def test_the_plan_that_is_really_flown_is_checked(tmp_path):
+@pytest.fixture
+def left_over(tmp_path) -> Path:
     """AC1 is cleared to FL320, where AC3 and AC4 fly. That was fine only if AC3 and AC4 moved,
     but their manoeuvre is rejected: the conflict with AC1 is not in any other file."""
     scenario = shutil.copytree(SCENARIOS / "sample_conflict", tmp_path / "two_levels")
@@ -175,14 +176,47 @@ def test_the_plan_that_is_really_flown_is_checked(tmp_path):
             change = {"decision": "rejected", "reason": "No.", "suggestion": "Descend"}
             change["conflict"] = surveillance[d.conflict_id]
             decisions.append(d.model_copy(update=change))
-    mover = next(d.manoeuvre.aircraft_id for d in decisions if d.conflict_id == FIRST)
     write_output(file, validation.model_copy(update={"decisions": decisions}))
 
-    case = load_report_case(out)
+    return out
+
+
+def test_the_plan_that_is_really_flown_is_checked(left_over):
+    case = load_report_case(left_over)
+    (mover,) = {d.manoeuvre.aircraft_id for d in case.approved}
     assert case.new_conflicts
     assert all(mover in c.aircraft for c in case.new_conflicts)
     text = render_report(case, content_by_code(case))
     assert f"Check it before giving the clearance of {mover}" in text
+
+
+def test_a_clearance_that_causes_a_new_conflict_says_so_on_its_line(left_over, solved):
+    case = load_report_case(left_over)
+    text = render_report(case, content_by_code(case))
+    (line,) = [row for row in text.splitlines() if "(solves " in row]
+    assert "**Do not give it yet**" in line
+    assert all(f"`{c.conflict_id}`" in line for c in case.new_conflicts)
+    facts = case.facts()
+    assert [m["clearance"] for m in facts["approved_manoeuvres"]] == ["on hold"]
+    case = load_report_case(solved)
+    assert "Do not give it yet" not in render_report(case, content_by_code(case))
+
+
+def test_a_new_conflict_needs_a_note_and_the_report_prints_it(left_over):
+    case = load_report_case(left_over)
+    new = [c.conflict_id for c in case.new_conflicts]
+    old = {i: "Decide who moves." for i in case.flagged}
+    number = len(case.open_ids)
+    problems = check_texts(texts("All the conflicts are solved and nothing is open.", old), case)
+    assert problems == [
+        f"missing conflicts: {', '.join(sorted(new))}",
+        f"resolution must say how many conflicts are still open: {number}",
+    ]
+    answer = texts(f"{number} conflicts are open.", old | {i: "Hold the climb." for i in new})
+    assert check_texts(answer, case) == []
+    content = content_by_code(case)
+    content.texts = answer
+    assert render_report(case, content).count("  - Note: Hold the climb.") == len(new)
 
 
 @pytest.mark.parametrize(
@@ -250,7 +284,7 @@ def test_valid_answers(solved, flagged):
     case = load_report_case(solved)
     assert check_radio(radio(FIRST, SECOND), case) == []
     assert check_texts(texts(), case) == []
-    assert check_texts(texts("Open.", {FIRST: "Decide."}), load_report_case(flagged)) == []
+    assert check_texts(texts("1 is open.", {FIRST: "Decide."}), load_report_case(flagged)) == []
 
 
 @pytest.mark.parametrize(
@@ -273,8 +307,23 @@ def test_the_instruction_and_its_reason_cannot_change(solved):
 
 
 def test_an_open_conflict_needs_a_note(flagged):
-    problems = check_texts(texts("Open."), load_report_case(flagged))
+    problems = check_texts(texts("One is open."), load_report_case(flagged))
     assert problems == [f"missing conflicts: {FIRST}"]
+
+
+@pytest.mark.parametrize(
+    ("resolution", "valid"),
+    [
+        ("The conflict remains open and requires human controller intervention.", True),
+        (f"Conflict {FIRST} is still open.", True),
+        ("1 conflict is open.", True),
+        ("All the conflicts are solved and nothing is open.", False),
+        ("No conflict is open.", False),
+    ],
+)
+def test_the_resolution_says_that_the_conflict_is_open(flagged, resolution, valid):
+    answer = texts(resolution, {FIRST: "Decide."})
+    assert (check_texts(answer, load_report_case(flagged)) == []) is valid
 
 
 def test_a_solved_conflict_has_no_note(solved):
@@ -315,6 +364,11 @@ def test_unknown_ids_and_numbers():
         "AC1-AC3@112.5",
         "AC9-AC1",
     ]
+
+
+def test_numbers_as_words_are_checked():
+    assert unknown_values("Nine conflicts and thirty-three zones", "2 3") == ["30", "9"]
+    assert unknown_values("Three conflicts, one of them between the two aircraft", "3") == []
 
 
 # --------------------------------------------------------------------------- crew
@@ -400,7 +454,7 @@ def test_an_answer_without_the_tool_is_rejected(solved, tmp_path, scripted):
 
 
 def test_without_approved_manoeuvres_only_the_report_officer_works(flagged, scripted):
-    llm = scripted(FACTS, texts("The conflict is open.", {FIRST: "Decide who climbs."}))
+    llm = scripted(FACTS, texts("1 conflict is open.", {FIRST: "Decide who climbs."}))
     run_reporting_crew(flagged)
     assert llm.answers == []
     report = (flagged / REPORT_FILE).read_text()
@@ -472,3 +526,10 @@ def test_the_real_llm_explains_an_open_conflict(flagged):
     content = run_reporting_crew(flagged)
     assert [n.conflict_id for n in content.texts.controller_notes] == [FIRST]
     write_report(flagged, content)
+
+
+@pytest.mark.llm
+def test_the_real_llm_explains_a_new_conflict(left_over):
+    content = run_reporting_crew(left_over)
+    case = load_report_case(left_over)
+    assert sorted(n.conflict_id for n in content.texts.controller_notes) == sorted(case.open_ids)

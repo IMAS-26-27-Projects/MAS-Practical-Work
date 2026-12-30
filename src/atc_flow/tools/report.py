@@ -84,12 +84,31 @@ class ReportCase:
         return flagged | {u.conflict_id: u.earlier_attempts for u in self.validation.unsolved}
 
     @property
+    def open_ids(self) -> list[str]:
+        """Every conflict that a human controller has to solve: the flagged and the new ones."""
+        return [*self.flagged, *(c.conflict_id for c in self.new_conflicts)]
+
+    @property
+    def solved_ids(self) -> list[str]:
+        return [d.conflict_id for d in self.approved if d.conflict_id not in self.open_ids]
+
+    @property
+    def on_hold(self) -> dict[str, list[str]]:
+        """Aircraft whose clearance must wait, with the new conflicts to check first."""
+        cleared = {d.manoeuvre.aircraft_id for d in self.approved}
+        waiting: dict[str, list[str]] = {}
+        for conflict in self.new_conflicts:
+            for aircraft_id in sorted(cleared & set(conflict.aircraft)) or sorted(cleared):
+                waiting.setdefault(aircraft_id, []).append(conflict.conflict_id)
+        return waiting
+
+    @property
     def attempts(self) -> int:
         return self.validation.iteration + 1 if self.surveillance.conflicts else 0
 
     def facts(self) -> dict[str, Any]:
         """What the agents see: only what the report needs, without trajectories or polygons."""
-        flagged = self.flagged
+        flagged, open_ids, on_hold = self.flagged, self.open_ids, self.on_hold
         nearby = {z for c in self.surveillance.conflicts for z in c.nearby_zones}
         nearby |= {c.zone_conflict.zone_id for c in self.surveillance.conflicts if c.zone_conflict}
         levels = {p.aircraft_id: p.level for p in self.data.priorities}
@@ -100,8 +119,8 @@ class ReportCase:
                 "rejected_flight_plans": len(self.data.rejected_plans),
                 "constraint_zones": len(self.constraints.zones),
                 "conflicts": len(self.surveillance.conflicts),
-                "solved": len(self.approved),
-                "require_human_controller": len(flagged) + len(self.new_conflicts),
+                "solved": len(self.solved_ids),
+                "require_human_controller": len(open_ids),
                 "attempts_of_tactical_resolution": self.attempts,
             },
             "flights": [
@@ -121,13 +140,14 @@ class ReportCase:
             ],
             "conflicts": [
                 _conflict_facts(c)
-                | {"status": "requires_human_controller" if c.conflict_id in flagged else "solved"}
+                | {"status": "requires_human_controller" if c.conflict_id in open_ids else "solved"}
                 for c in self.surveillance.conflicts
             ],
             "approved_manoeuvres": [
                 {"conflict_id": d.conflict_id}
                 | _change(d.manoeuvre)
                 | {"why": d.manoeuvre.rationale, "supervisor": d.reason}
+                | ({"clearance": "on hold"} if d.manoeuvre.aircraft_id in on_hold else {})
                 for d in self.approved
             ],
             "require_human_controller": [
@@ -142,7 +162,9 @@ class ReportCase:
                 for conflict_id, attempts in flagged.items()
             ],
             "new_conflicts_with_only_the_approved_manoeuvres": [
-                _conflict_facts(c) for c in self.new_conflicts
+                _conflict_facts(c)
+                | {"clearances_on_hold": [a for a, ids in on_hold.items() if c.conflict_id in ids]}
+                for c in self.new_conflicts
             ],
             "rejected_flight_plans": [
                 {"aircraft_id": r.aircraft_id, "errors": r.errors} for r in self.data.rejected_plans
@@ -231,7 +253,6 @@ def content_by_code(case: ReportCase) -> ReportContent:
     """The content without an LLM: the reason follows from the conflict; the texts are counts."""
     checked = _count(len(case.data.flight_plans), "flight plan")
     found = _count(len(case.surveillance.conflicts), "conflict")
-    human = len(case.flagged) + len(case.new_conflicts)
     return ReportContent(
         written_by="code",
         radio=[
@@ -242,8 +263,8 @@ def content_by_code(case: ReportCase) -> ReportContent:
             situation=f"{checked} checked, {found} detected."
             if case.data.flight_plans
             else "There is no valid flight plan.",
-            resolution=f"{_count(len(case.approved), 'conflict')} solved with an approved "
-            f"manoeuvre, {human} for a human controller."
+            resolution=f"{_count(len(case.solved_ids), 'conflict')} solved with an approved "
+            f"manoeuvre, {len(case.open_ids)} for a human controller."
             if case.surveillance.conflicts
             else "No manoeuvre was needed.",
         ),
@@ -315,7 +336,11 @@ def render_report(
         solved.append(f"`{message.conflict_id}`")
     if clearances:
         lines += ["", "Radio instructions:", ""]
-        lines += [f'- "{text}" (solves {", ".join(ids)})' for text, ids in clearances.values()]
+    for aircraft_id, (text, ids) in clearances.items():
+        line = f'- "{text}" (solves {", ".join(ids)})'
+        if new := case.on_hold.get(aircraft_id):
+            line += f". **Do not give it yet**: check {', '.join(f'`{i}`' for i in new)} first"
+        lines.append(line)
 
     human = []
     for d in validation.decisions:
@@ -340,12 +365,14 @@ def render_report(
         if note := notes.get(u.conflict_id):
             human.append(f"  - Note: {_one_line(note)}")
     for c in case.new_conflicts:
-        moved = [a for a in c.aircraft if a in aircraft.values()] or sorted(set(aircraft.values()))
+        moved = [a for a, ids in case.on_hold.items() if c.conflict_id in ids]
         human.append(
             f"- **Requires human controller** `{c.conflict_id}`: conflict left when only the "
             f"approved manoeuvres are flown. Check it before giving the clearance of "
             f"{', '.join(moved)}"
         )
+        if note := notes.get(c.conflict_id):
+            human.append(f"  - Note: {_one_line(note)}")
     for conflict_id, why in case.no_instruction.items():
         human.append(
             f"- **Requires human controller** `{conflict_id}`: the manoeuvre is approved but has "

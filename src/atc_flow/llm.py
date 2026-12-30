@@ -22,7 +22,9 @@ DEFAULT_TEMPERATURE = 0.2
 DEFAULT_TIMEOUT_S = 30.0
 DEFAULT_OLLAMA_TIMEOUT_S = 120.0
 CALL_RETRIES = 2
-"""Extra attempts for one lost call. The URV server loses about one in five."""
+"""Extra attempts for one lost call."""
+FORCED_CALL_TOKENS = 150
+"""Limit of a forced tool call, about 10 seconds. The tools of the crews take short arguments."""
 TRUE_VALUES = {"1", "true", "yes", "on"}
 
 # Load .env once on import without overriding variables already present in the environment.
@@ -35,6 +37,10 @@ class ToolFirst(BaseInterceptor[httpx.Request, httpx.Response]):
     CrewAI always sends ``tool_choice="auto"``, and with the URV model half of the answers were
     then written without the tool. ``required`` is sent only until the first result of a tool, so
     the agent still chooses the tool and its arguments, and then answers freely.
+
+    With ``required``, the URV model often writes the call and then does not stop, so the call was
+    lost in the timeout and kept the server busy. ``max_tokens`` stops it: the tool call is already
+    complete. One call at a time, so that the limit cannot cut a second one.
     """
 
     def on_outbound(self, message: httpx.Request) -> httpx.Request:
@@ -43,12 +49,17 @@ class ToolFirst(BaseInterceptor[httpx.Request, httpx.Response]):
         body = json.loads(message.content)
         if not body.get("tools") or any(m["role"] == "tool" for m in body["messages"]):
             return message
+        forced = {
+            "tool_choice": "required",
+            "parallel_tool_calls": False,
+            "max_tokens": FORCED_CALL_TOKENS,
+        }
         headers = {k: v for k, v in message.headers.items() if k.lower() != "content-length"}
         return httpx.Request(
             message.method,
             message.url,
             headers=headers,
-            content=json.dumps(body | {"tool_choice": "required"}).encode(),
+            content=json.dumps(body | forced).encode(),
             extensions=message.extensions,
         )
 

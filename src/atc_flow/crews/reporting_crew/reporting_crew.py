@@ -9,8 +9,8 @@ builds the lists and copies the instructions (``tools/report.py``).
 
 The guardrails compare the answers with the files, and each agent must have called its tool. RCO
 must give every approved manoeuvre the instruction of the tool with the reason of its conflict. RO
-must write a note for every conflict that requires a human controller, and every number and id in
-its texts must be in the facts.
+must write a note for every conflict that requires a human controller (also the new ones of the
+final check) and say how many there are, and every number and id in its texts must be in the facts.
 """
 
 from __future__ import annotations
@@ -64,8 +64,12 @@ def check_radio(answer: RadioMessages, case: ReportCase) -> list[str]:
 
 def check_texts(answer: ReportTexts, case: ReportCase) -> list[str]:
     """What is wrong with the texts of RO. Empty list = valid."""
-    flagged = case.flagged
-    problems = check_ids([n.conflict_id for n in answer.controller_notes], flagged, flagged)
+    open_ids = case.open_ids
+    problems = check_ids([n.conflict_id for n in answer.controller_notes], open_ids, open_ids)
+    said = _values(answer.resolution) | _words(answer.resolution)
+    one_open = len(open_ids) == 1 and _ONE_OPEN.search(answer.resolution)
+    if open_ids and str(len(open_ids)) not in said and not one_open:
+        problems.append(f"resolution must say how many conflicts are still open: {len(open_ids)}")
     texts = {"situation": answer.situation, "resolution": answer.resolution}
     texts |= {f"note of {n.conflict_id}": n.note for n in answer.controller_notes}
     known = json.dumps(case.facts()) + " " + " ".join(case.instructions.values())
@@ -79,6 +83,10 @@ def check_texts(answer: ReportTexts, case: ReportCase) -> list[str]:
     return problems
 
 
+_ONE_OPEN = re.compile(
+    r"(?<!\bno )\bconflict\b(?:[^.]|\.\d)*\b(?:open|human controller)\b", re.IGNORECASE
+)
+"""``The conflict remains open``: with only one open conflict, the number is not needed."""
 _VALUE = re.compile(r"[\w@.,:-]*\d[\w@.,:-]*")
 _NUMBER = re.compile(r"(?:FL)?(\d+(?:\.\d+)?)(?:st|nd|rd|th|s|min|NM|nm|ft|kt)?")
 
@@ -95,14 +103,46 @@ def _values(text: str) -> set[str]:
     return values
 
 
+_NUMBER_WORDS = {
+    word: str(number)
+    for number, word in enumerate(
+        "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+        "fifteen sixteen seventeen eighteen nineteen twenty".split()
+    )
+} | {
+    "thirty": "30",
+    "forty": "40",
+    "fifty": "50",
+    "sixty": "60",
+    "seventy": "70",
+    "eighty": "80",
+    "ninety": "90",
+    "hundred": "100",
+    "thousand": "1000",
+}
+
+
+def _words(text: str) -> set[str]:
+    """Numbers written as words, as digits: ``nine`` is ``9``."""
+    return {_NUMBER_WORDS[w] for w in re.findall(r"[a-z]+", text.lower()) if w in _NUMBER_WORDS}
+
+
 def unknown_values(text: str, known: str) -> list[str]:
-    """Numbers and ids of ``text`` that are not in ``known``."""
+    """Numbers and ids of ``text`` that are not in ``known``.
+
+    Numbers as words count too, except "one" and "two": "one of them" and "the two aircraft" are
+    normal English and not a count.
+    """
     allowed = _values(known)
+    words = _words(text) - {"1", "2"} - allowed
     # "AC1-AC2" is fine if both aircraft are known.
     return sorted(
-        value
-        for value in _values(text) - allowed
-        if "@" in value or not _values(value.replace("-", " ")) <= allowed
+        words
+        | {
+            value
+            for value in _values(text) - allowed
+            if "@" in value or not _values(value.replace("-", " ")) <= allowed
+        }
     )
 
 

@@ -27,6 +27,7 @@ from atc_flow.crews.tactical_resolution_crew import TacticalResolutionCrew
 from atc_flow.llm import (
     DEFAULT_OLLAMA_TIMEOUT_S,
     DEFAULT_TEMPERATURE,
+    FORCED_CALL_TOKENS,
     ToolFirst,
     get_llm,
 )
@@ -200,6 +201,8 @@ def test_an_agent_calls_its_tool_first_and_a_lost_call_is_repeated(server, monke
     lost, repeated, after_tool = requests
     assert lost == repeated  # only the call, not the whole task
     assert repeated["tool_choice"] == "required"
+    assert repeated["max_tokens"] == FORCED_CALL_TOKENS  # the URV model does not stop alone
+    assert "max_tokens" not in after_tool
     assert after_tool["tool_choice"] == "auto"
 
 
