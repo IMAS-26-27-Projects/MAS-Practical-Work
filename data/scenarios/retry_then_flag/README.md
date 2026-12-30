@@ -13,7 +13,7 @@ No allowed manoeuvre solves the conflict:
 
 **Expected result**
 
-- One conflict at first: `AC1-AC2` at about t = 1075 s.
+- One conflict at first: `AC1-AC2` at about t = 1091 s.
 - The first manoeuvre moves AC1 to FL320 and creates a new conflict with AC3, so it is rejected.
   The two retries are rejected too.
 - Route: `conflicts_detected -> retry_rejected -> retry_rejected -> requires_human_controller`.

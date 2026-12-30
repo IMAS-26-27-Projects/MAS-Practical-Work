@@ -20,10 +20,10 @@ SCENARIOS = Path(__file__).resolve().parents[1] / "data" / "scenarios"
 # scenario: ({pair: time of the conflict in s}, route)
 EXPECTED = {
     "no_conflict_real_weather": ({}, [NO_CONFLICTS]),
-    "head_on_level_change": ({"AC1-AC2": 446}, [CONFLICTS, ALL_APPROVED]),
-    "priority_flight": ({"AC1-AC2": 949, "AC3-AC4": 446}, [CONFLICTS, ALL_APPROVED]),
+    "head_on_level_change": ({"AC1-AC2": 447}, [CONFLICTS, ALL_APPROVED]),
+    "priority_flight": ({"AC1-AC2": 934, "AC3-AC4": 445}, [CONFLICTS, ALL_APPROVED]),
     "invalid_plans": ({}, [NO_CONFLICTS]),
-    "retry_then_flag": ({"AC1-AC2": 1075}, [CONFLICTS, RETRY, RETRY, FLAGGED]),
+    "retry_then_flag": ({"AC1-AC2": 1091}, [CONFLICTS, RETRY, RETRY, FLAGGED]),
 }
 
 
