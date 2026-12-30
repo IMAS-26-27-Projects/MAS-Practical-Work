@@ -445,6 +445,9 @@ Four tools deserve a short comment:
         the reason (for example, ``new conflict with AC3 at 340~s'' or ``enters storm zone
         Z2'') and a suggestion. Code adds the rejected manoeuvre, the remaining conflicts
         with their context and the conflict copied from \fname{02}, so that on a retry \fname{04} is all ROA needs.
+        Code also compares the decision with the detector: SUP cannot approve a manoeuvre that
+        leaves a conflict, also when the conflict is between other flights (for example, a delayed
+        arrival that puts another one over the capacity of an airport).
   \item \fname{PhraseologyTool} fills fixed templates based on standard phraseology,
         because non-standard phraseology often contributes to incidents
         \cite{skybrary_phraseology}. The agent only chooses the template and the reason, for

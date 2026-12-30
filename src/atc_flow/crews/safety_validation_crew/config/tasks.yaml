@@ -1,18 +1,37 @@
-# Skeleton (issue #13). Full definitions: see the crew issue (#43-#48).
+# Safety Validation crew (issue #47). Code gives the tools the files of this attempt. The agents
+# only write conflict ids, decisions and short texts; code adds the facts to 04. Guardrails
+# compare both answers with the detector.
 
 verify_manoeuvres:
   description: >
-    Apply the manoeuvres of {output_dir}/03_tactical_resolution.json and run the conflict
-    detection tool on the result.
+    First call the conflict_detection tool, once and without arguments: an answer without the
+    tool is rejected. It applies all the proposed
+    manoeuvres and returns one entry per manoeuvre with the conflicts that remain because of it.
+    For every manoeuvre, copy its conflict_id and the conflict_id of each remaining conflict,
+    exactly as the tool writes them. Do not decide if the manoeuvre is acceptable.
   expected_output: >
-    For each manoeuvre, the ids of the conflicts that remain according to the tool. The flow
-    copies the conflicts themselves into 04 from the tool output, not you.
+    One entry per manoeuvre: conflict_id, remaining_conflicts (list of ids, empty if none) and
+    notes with one short line about what remains.
   agent: verification_officer
 
 review_manoeuvres:
   description: >
-    Decide on every manoeuvre from the verification result.
+    Decide on every manoeuvre of the verification report. First call the conflict_severity tool,
+    once and without arguments, to get the context of each one: an answer without the tool is
+    rejected.
+    Reject a manoeuvre if it has remaining conflicts: this has no exceptions.
+    Approve a manoeuvre without remaining conflicts, unless the context shows a clear operational
+    problem, for example it moves a priority flight and another aircraft may be moved. Always
+    approve it if already_approved is true and it has no remaining conflicts.
+    If two conflicts are solved with the same manoeuvre of the same aircraft, take the same
+    decision for both.
+    When you reject, say in one sentence why, naming the aircraft or the zone of the remaining
+    conflict, and suggest another type of manoeuvre, direction or aircraft. The aircraft must be
+    in movable_aircraft and the suggestion must not repeat an earlier rejection.
+    Copy every conflict_id exactly. Do not calculate values.
   expected_output: >
-    One review per manoeuvre: approved or rejected, with the reason and a suggestion when
-    rejected. The conflict data is added by the flow, not copied by you.
+    One review per manoeuvre: conflict_id, decision (approved or rejected), reason (one sentence)
+    and, only when rejected, suggestion.
   agent: atc_supervisor
+  context:
+    - verify_manoeuvres
