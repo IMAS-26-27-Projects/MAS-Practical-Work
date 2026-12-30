@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://graphml.graphdrawing.org/xmlns
+         http://graphml.graphdrawing.org/xmlns/1.0/graphml.xsd">
+
+  <key id="latitude" for="node" attr.name="latitude" attr.type="double"/>
+  <key id="longitude" for="node" attr.name="longitude" attr.type="double"/>
+  <key id="distance_nm" for="edge" attr.name="distance_nm" attr.type="double"/>
+
+  <graph id="G" edgedefault="directed">
+    <node id="LEBL">
+      <data key="latitude">41.2971</data>
+      <data key="longitude">2.0785</data>
+    </node>
+    <node id="LEMD">
+      <data key="latitude">40.4719</data>
+      <data key="longitude">-3.5626</data>
+    </node>
+    <node id="WP4">
+      <data key="latitude">41.03</data>
+      <data key="longitude">-1.68</data>
+    </node>
+    <node id="WP5">
+      <data key="latitude">41.25</data>
+      <data key="longitude">0.2</data>
+    </node>
+    <edge id="e1" source="LEBL" target="WP5">
+      <data key="distance_nm">84.8</data>
+    </edge>
+    <edge id="e2" source="WP5" target="LEBL">
+      <data key="distance_nm">84.8</data>
+    </edge>
+    <edge id="e3" source="WP5" target="WP4">
+      <data key="distance_nm">86.0</data>
+    </edge>
+    <edge id="e4" source="WP4" target="WP5">
+      <data key="distance_nm">86.0</data>
+    </edge>
+    <edge id="e5" source="WP4" target="LEMD">
+      <data key="distance_nm">91.9</data>
+    </edge>
+    <edge id="e6" source="LEMD" target="WP4">
+      <data key="distance_nm">91.9</data>
+    </edge>
+  </graph>
+</graphml>

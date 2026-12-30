@@ -344,6 +344,13 @@ Missing optional files are read as empty lists (`None` for `weather.json`), so t
 | `sample_no_conflict` | Opposite directions, 2000 ft apart | No conflict, straight to Reporting |
 | `sample_conflict` | Head-on on the same airway and level | 1 conflict at t = 112.5 s |
 | `sample_conflict_2` | Head-on, both aircraft fly the airway twice | 2 conflicts, at t = 112.5 s and t = 337.5 s |
+| `no_conflict_real_weather` | Traffic between Barcelona, Palma and Ibiza | No conflict, straight to Reporting |
+| `head_on_level_change` | Head-on, with traffic at the level above | Solved at the first attempt: AC1 descends to FL280 |
+| `priority_flight` | A `STS/MEDEVAC` and a `7700` flight, each in conflict with a normal one | 2 conflicts, the other aircraft are moved |
+| `invalid_plans` | Unknown node, missing airway and unknown aircraft | 3 plans rejected and reported, no conflict |
+| `retry_then_flag` | Head-on on one long airway, with traffic at the other levels | 2 retries, then *requires human controller* |
+
+The three `sample_*` scenarios come from the course. The others use real airport coordinates and a real weather snapshot; each folder has a `README.md` with its purpose and expected result.
 
 **Outputs** (in `ATC_OUTPUT`)
 
