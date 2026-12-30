@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://graphml.graphdrawing.org/xmlns
+         http://graphml.graphdrawing.org/xmlns/1.0/graphml.xsd">
+
+  <key id="latitude" for="node" attr.name="latitude" attr.type="double"/>
+  <key id="longitude" for="node" attr.name="longitude" attr.type="double"/>
+  <key id="distance_nm" for="edge" attr.name="distance_nm" attr.type="double"/>
+
+  <graph id="G" edgedefault="directed">
+    <node id="LEBL">
+      <data key="latitude">41.2971</data>
+      <data key="longitude">2.0785</data>
+    </node>
+    <node id="LEIB">
+      <data key="latitude">38.8729</data>
+      <data key="longitude">1.3731</data>
+    </node>
+    <node id="LEPA">
+      <data key="latitude">39.5517</data>
+      <data key="longitude">2.7388</data>
+    </node>
+    <node id="WP1">
+      <data key="latitude">40.72</data>
+      <data key="longitude">2.29</data>
+    </node>
+    <node id="WP2">
+      <data key="latitude">40.13</data>
+      <data key="longitude">2.51</data>
+    </node>
+    <node id="WP3">
+      <data key="latitude">39.75</data>
+      <data key="longitude">1.83</data>
+    </node>
+    <edge id="e1" source="LEBL" target="WP1">
+      <data key="distance_nm">35.9</data>
+    </edge>
+    <edge id="e2" source="WP1" target="LEBL">
+      <data key="distance_nm">35.9</data>
+    </edge>
+    <edge id="e3" source="WP1" target="WP2">
+      <data key="distance_nm">36.8</data>
+    </edge>
+    <edge id="e4" source="WP2" target="WP1">
+      <data key="distance_nm">36.8</data>
+    </edge>
+    <edge id="e5" source="WP2" target="LEPA">
+      <data key="distance_nm">36.3</data>
+    </edge>
+    <edge id="e6" source="LEPA" target="WP2">
+      <data key="distance_nm">36.3</data>
+    </edge>
+    <edge id="e7" source="WP1" target="WP3">
+      <data key="distance_nm">61.9</data>
+    </edge>
+    <edge id="e8" source="WP3" target="WP1">
+      <data key="distance_nm">61.9</data>
+    </edge>
+    <edge id="e9" source="WP3" target="LEIB">
+      <data key="distance_nm">56.8</data>
+    </edge>
+    <edge id="e10" source="LEIB" target="WP3">
+      <data key="distance_nm">56.8</data>
+    </edge>
+    <edge id="e11" source="WP3" target="LEPA">
+      <data key="distance_nm">43.7</data>
+    </edge>
+    <edge id="e12" source="LEPA" target="WP3">
+      <data key="distance_nm">43.7</data>
+    </edge>
+  </graph>
+</graphml>
