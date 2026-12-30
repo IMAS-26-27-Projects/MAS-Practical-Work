@@ -1,0 +1,6 @@
+[
+  {"id": "AC1", "speed_kt": 480, "status": "STS/MEDEVAC"},
+  {"id": "AC2", "speed_kt": 450},
+  {"id": "AC3", "speed_kt": 440, "status": "7700"},
+  {"id": "AC4", "speed_kt": 440}
+]
