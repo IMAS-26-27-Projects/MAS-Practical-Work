@@ -1,3 +1,3 @@
-from .reporting_crew import ReportingCrew
+from .reporting_crew import ReportingCrew, run_reporting_crew
 
-__all__ = ["ReportingCrew"]
+__all__ = ["ReportingCrew", "run_reporting_crew"]

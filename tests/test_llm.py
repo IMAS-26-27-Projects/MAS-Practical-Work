@@ -6,10 +6,17 @@ marked ``@pytest.mark.llm`` and only runs with ``uv run pytest -m llm``.
 
 from __future__ import annotations
 
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import httpx
 import pytest
 import yaml
+from crewai import Agent, Crew, Task
+from crewai.llms.providers.openai.completion import OpenAICompletion
+from crewai.tools import tool
 
 from atc_flow.crews.airspace_constraints_crew import AirspaceConstraintsCrew
 from atc_flow.crews.data_management_crew import DataManagementCrew
@@ -17,7 +24,15 @@ from atc_flow.crews.reporting_crew import ReportingCrew
 from atc_flow.crews.safety_validation_crew import SafetyValidationCrew
 from atc_flow.crews.surveillance_crew import SurveillanceCrew
 from atc_flow.crews.tactical_resolution_crew import TacticalResolutionCrew
-from atc_flow.llm import DEFAULT_TEMPERATURE, DEFAULT_TIMEOUT_S, get_llm
+from atc_flow.llm import (
+    DEFAULT_OLLAMA_TIMEOUT_S,
+    DEFAULT_TEMPERATURE,
+    FORCED_CALL_TOKENS,
+    ToolFirst,
+    get_llm,
+)
+
+REAL_CALL = OpenAICompletion.call  # conftest.py replaces it in every test
 
 CREWS_DIR = Path(__file__).resolve().parents[1] / "src" / "atc_flow" / "crews"
 
@@ -114,13 +129,86 @@ def test_get_llm_temperature_fallback_and_validation(monkeypatch: pytest.MonkeyP
 def test_get_llm_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     """A lost connection must fail, not block the flow."""
     _clear_llm_env(monkeypatch)
-    assert get_llm().timeout == DEFAULT_TIMEOUT_S
+    assert get_llm().timeout == DEFAULT_OLLAMA_TIMEOUT_S
+    assert get_llm(model="openai/x", base_url="http://x/v1", api_key="k").timeout == 30
     monkeypatch.setenv("LLM_TIMEOUT_S", "30")
     assert get_llm().timeout == 30
     for wrong in ("0", "soon"):
         monkeypatch.setenv("LLM_TIMEOUT_S", wrong)
         with pytest.raises(ValueError, match="Invalid LLM_TIMEOUT_S"):
             get_llm()
+
+
+@pytest.fixture
+def server():
+    """An OpenAI-compatible server on this computer: it calls the tool, then answers. It never
+    answers the first request, as the URV server sometimes does."""
+    requests: list[dict] = []
+    stop = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            if len(requests) == 1:
+                stop.wait(10)
+                return
+            message = {"role": "assistant", "content": "The level is 320."}
+            if requests[-1]["messages"][-1]["role"] != "tool":
+                call = {"name": "flight_level", "arguments": "{}"}
+                calls = [{"id": "1", "type": "function", "function": call}]
+                message = {"role": "assistant", "content": None, "tool_calls": calls}
+            answer = {
+                "id": "1",
+                "object": "chat.completion",
+                "created": 1,
+                "model": "fake",
+                "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            }
+            body = json.dumps(answer).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=http.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{http.server_port}/v1", requests
+    stop.set()
+    http.shutdown()
+    http.server_close()
+
+
+def test_an_agent_calls_its_tool_first_and_a_lost_call_is_repeated(server, monkeypatch) -> None:
+    url, requests = server
+    monkeypatch.setenv("LLM_TIMEOUT_S", "1")
+    monkeypatch.setattr(OpenAICompletion, "call", REAL_CALL)  # only this local server
+
+    @tool("flight_level")
+    def flight_level() -> str:
+        """Flight level of the aircraft."""
+        return "320"
+
+    llm = get_llm(model="openai/fake", base_url=url, api_key="k")
+    agent = Agent(role="r", goal="g", backstory="b", tools=[flight_level], llm=llm)
+    task = Task(description="Which level?", expected_output="The level", agent=agent)
+    assert Crew(agents=[agent], tasks=[task]).kickoff().raw == "The level is 320."
+
+    lost, repeated, after_tool = requests
+    assert lost == repeated  # only the call, not the whole task
+    assert repeated["tool_choice"] == "required"
+    assert repeated["max_tokens"] == FORCED_CALL_TOKENS  # the URV model does not stop alone
+    assert "max_tokens" not in after_tool
+    assert after_tool["tool_choice"] == "auto"
+
+
+def test_a_call_without_tools_does_not_change() -> None:
+    request = httpx.Request("POST", "http://x", json={"messages": [{"role": "user"}]})
+    assert ToolFirst().on_outbound(request) is request
 
 
 def test_get_llm_keyword_overrides(monkeypatch: pytest.MonkeyPatch) -> None:

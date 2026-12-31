@@ -16,6 +16,7 @@ from atc_flow.models import (
 )
 from atc_flow.tools.data_management import prepare_scenario
 from atc_flow.tools.manoeuvres import best_manoeuvres, load_situation, tactical_output
+from atc_flow.tools.report import content_by_code, load_report_case, write_report
 from atc_flow.tools.validation import load_validation_case
 
 
@@ -86,3 +87,14 @@ def safety_by_code(monkeypatch):
         return output
 
     monkeypatch.setattr(main, "run_safety_crew", by_code)
+
+
+@pytest.fixture
+def reporting_by_code(monkeypatch):
+    """With ATC_USE_LLM=true, the flow does not run the Reporting crew."""
+
+    def by_code(folder, routes, fallback_steps):
+        write_report(folder, routes=routes, fallback_steps=fallback_steps)
+        return content_by_code(load_report_case(folder))
+
+    monkeypatch.setattr(main, "run_reporting_crew", by_code)

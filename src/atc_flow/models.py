@@ -826,6 +826,54 @@ class SafetyValidationOutput(BaseModel):
         return [d.conflict for d in self.decisions if d.conflict is not None]
 
 
+# --------------------------------------------------------------------------- report
+
+InstructionReason = Literal["traffic", "weather", "restricted_area", "airport"]
+
+
+class RadioMessage(BaseModel):
+    """Radio instruction of one approved manoeuvre."""
+
+    conflict_id: str = Field(description="Conflict that the approved manoeuvre solves")
+    reason: InstructionReason = Field(description="Why the manoeuvre is given")
+    instruction: str = Field(description="Text of the phraseology tool, without changes")
+
+
+class RadioMessages(BaseModel):
+    """Answer of the Radio Communications Officer."""
+
+    messages: list[RadioMessage] = Field(
+        default_factory=list, description="One entry per approved manoeuvre"
+    )
+
+
+class ControllerNote(BaseModel):
+    """Note for the human controller on one open conflict."""
+
+    conflict_id: str = Field(description="Conflict that requires a human controller")
+    note: str = Field(description="What was tried and what has to be decided")
+
+
+class ReportTexts(BaseModel):
+    """Answer of the ATC Report Officer: the texts of ``report.md``. Code adds the facts."""
+
+    situation: str = Field(description="Traffic, zones and conflicts found")
+    resolution: str = Field(description="Approved manoeuvres and what is still open")
+    controller_notes: list[ControllerNote] = Field(
+        default_factory=list, description="One per conflict that requires a human controller"
+    )
+
+
+class ReportContent(BaseModel):
+    """What the Reporting crew (or code, without an LLM) adds to the facts of the report."""
+
+    written_by: Literal["crew", "code"] = Field(description="Who wrote the texts")
+    radio: list[RadioMessage] = Field(
+        default_factory=list, description="Instructions of the approved manoeuvres"
+    )
+    texts: ReportTexts = Field(description="Texts of the report")
+
+
 # --------------------------------------------------------------------------- file helpers
 
 ModelT = TypeVar("ModelT", bound=BaseModel)

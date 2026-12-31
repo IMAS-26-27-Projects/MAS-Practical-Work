@@ -93,7 +93,7 @@ Each agent is inspired by a real role in air traffic management. All crews use a
 | **Surveillance & Conflict** | Radar Controller, Conflict Analyst | Detect every loss of separation and order the conflicts by severity | `ConflictDetectionTool`, `SeverityTool` |
 | **Tactical Resolution** | Resolution Options Analyst, Executive Controller | Prepare the simulated options for each conflict, then choose one manoeuvre per conflict | `ResolutionOptionsTool`, `ManoeuvreSimulatorTool` |
 | **Safety Validation \*** | Verification Officer, ATC Supervisor | Re-run the detector on the modified plans; approve or reject with structured feedback | `ConflictDetectionTool`, `SeverityTool` |
-| **Reporting** | ATC Report Officer, Radio Communications Officer | Write the Markdown report and the standard radio instructions | `FileReadTool`, `PhraseologyTool` |
+| **Reporting** | ATC Report Officer, Radio Communications Officer | Write the Markdown report and the standard radio instructions | `ReportFactsTool`, `PhraseologyTool` |
 
 **Change after Task 1.** Following the lecturer's feedback on the design presentation, the Tactical Resolution crew gets a second agent that preprocesses the incoming data, so the Executive Controller only chooses among options that a tool has already simulated. Its tool also groups the conflicts into independent clusters, which is what a future parallel resolution per cluster would need ([#32](../../issues/32)).
 
@@ -158,7 +158,7 @@ Every crew obtains its LLM through `get_llm()` (`src/atc_flow/llm.py`), so you c
 | `OPENAI_BASE_URL` | Endpoint URL for the department LLM (`https://ia.deim.urv.cat:4000/v1`) | empty |
 | `OPENAI_API_KEY` | API key for the department LLM (`ia.deim.urv.cat`) | empty |
 | `LLM_TEMPERATURE` | Sampling temperature passed to `crewai.LLM` | `0.2` |
-| `LLM_TIMEOUT_S` | Seconds to wait for one answer of the LLM before the call fails | `120` |
+| `LLM_TIMEOUT_S` | Seconds to wait for one answer of the LLM before the call is repeated (two times at most) | `30` (`120` with Ollama) |
 | `ATC_SCENARIO` | Scenario folder used by `crewai run` | `data/scenarios/sample_conflict` |
 | `ATC_OUTPUT` | Folder for the intermediate files and the report | `output` |
 | `ATC_USE_LLM` | `true` runs the crews that are ready; otherwise each step runs its deterministic placeholder (no LLM, as in CI) | `false` |
@@ -221,6 +221,12 @@ Safety Validation works in the same way: it reads the files of the folder and wr
 
 ```bash
 uv run python -c "from atc_flow.crews.safety_validation_crew import run_safety_crew as run; run('output')"
+```
+
+Reporting reads the files of a finished run and writes `report.md`:
+
+```bash
+uv run python -c "from atc_flow.crews.reporting_crew import run_reporting_crew as run; run('output')"
 ```
 
 **Plot the flow**
