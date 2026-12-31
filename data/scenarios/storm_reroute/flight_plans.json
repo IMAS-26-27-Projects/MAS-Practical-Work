@@ -1,0 +1,4 @@
+[
+  {"aircraft_id": "AC1", "route": ["LEGE", "WP6", "WP8", "LEVC"], "departure_time_s": 0, "cruise_altitude_ft": 32000},
+  {"aircraft_id": "AC2", "route": ["LEVC", "WP8", "WP7", "LEGE"], "departure_time_s": 0, "cruise_altitude_ft": 34000}
+]

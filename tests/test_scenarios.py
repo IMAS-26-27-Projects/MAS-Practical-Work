@@ -24,6 +24,9 @@ EXPECTED = {
     "priority_flight": ({"AC1-AC2": 949, "AC3-AC4": 446}, [CONFLICTS, ALL_APPROVED]),
     "invalid_plans": ({}, [NO_CONFLICTS]),
     "retry_then_flag": ({"AC1-AC2": 1075}, [CONFLICTS, RETRY, RETRY, FLAGGED]),
+    "storm_reroute": ({"AC1-WX1": 132}, [CONFLICTS, ALL_APPROVED]),
+    "restricted_zone_active_window": ({"AC1-MIL1": 636}, [CONFLICTS, ALL_APPROVED]),
+    "airport_closure_delay": ({"AC1-APT-LEPA": 872}, [CONFLICTS, ALL_APPROVED]),
 }
 
 
@@ -37,17 +40,20 @@ def moved(flow: ATCFlow) -> dict[str, float | None]:
     return {m.aircraft_id: m.new_cruise_altitude_ft for m in flow.state.tactical.manoeuvres}
 
 
-@pytest.mark.parametrize("name", EXPECTED)
-def test_detector_finds_the_expected_conflicts(name):
-    """With the zones of the scenario, also those of its weather, which the flow must read too."""
-    scenario = SCENARIOS / name
+def detect(scenario: Path) -> dict[str, float]:
+    """Time of each conflict, with the zones of the scenario, also those of its weather."""
     data, constraints = prepare_scenario(scenario), build_airspace_constraints(scenario)
     graph = load_airspace_graph(scenario / "airspace.graphml")
     found = {}
     for conflict in detect_with_context(data, constraints, graph).conflicts:
         pair, _, time_s = conflict.conflict_id.rpartition("@")
-        found[pair] = pytest.approx(float(time_s), abs=1)
-    assert found == EXPECTED[name][0]
+        found[pair] = float(time_s)
+    return found
+
+
+@pytest.mark.parametrize("name", EXPECTED)
+def test_detector_finds_the_expected_conflicts(name):
+    assert detect(SCENARIOS / name) == pytest.approx(EXPECTED[name][0], abs=1)
 
 
 @pytest.mark.parametrize("name", EXPECTED)
@@ -112,3 +118,34 @@ def test_retry_then_flag_has_no_solution(tmp_path):
     (conflict,) = resolution_options(load_situation(tmp_path / SURVEILLANCE_FILE)).conflicts
     assert conflict.options
     assert not any(option.conflict_free for option in conflict.options)
+
+
+def test_storm_is_avoided_with_a_new_route(tmp_path):
+    flow = run(SCENARIOS / "storm_reroute", tmp_path)
+    (zone,) = flow.state.constraints.zones
+    assert (zone.type, zone.source) == ("storm", "weather")
+    (manoeuvre,) = flow.state.tactical.manoeuvres
+    assert (manoeuvre.aircraft_id, manoeuvre.type) == ("AC1", "reroute")
+    assert manoeuvre.new_route == ["LEGE", "WP7", "WP8", "LEVC"]
+
+
+def test_military_zone_counts_only_inside_its_window(tmp_path):
+    flow = run(SCENARIOS / "restricted_zone_active_window", tmp_path / "out")
+    (manoeuvre,) = flow.state.tactical.manoeuvres
+    assert (manoeuvre.aircraft_id, manoeuvre.type) == ("AC1", "speed_change")
+    assert manoeuvre.new_speed_kt < 480
+
+    # The same zone, always active: now the other two aircraft are in conflict too.
+    scenario = SCENARIOS / "restricted_zone_active_window"
+    scenario = Path(shutil.copytree(scenario, tmp_path / "always_active"))
+    zones = json.loads((scenario / "restricted_zones.json").read_text(encoding="utf-8"))
+    zones[0]["time_windows"] = [{"start_s": 0, "end_s": 7200}]
+    (scenario / "restricted_zones.json").write_text(json.dumps(zones), encoding="utf-8")
+    assert set(detect(scenario)) == {"AC1-MIL1", "AC2-MIL1", "AC3-MIL1"}
+
+
+def test_closed_airport_means_a_delay_on_the_ground(tmp_path):
+    flow = run(SCENARIOS / "airport_closure_delay", tmp_path)
+    (manoeuvre,) = flow.state.tactical.manoeuvres
+    assert (manoeuvre.aircraft_id, manoeuvre.type) == ("AC1", "delay_or_hold")
+    assert (manoeuvre.delay_s, manoeuvre.hold_node) == (420, None)

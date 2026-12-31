@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://graphml.graphdrawing.org/xmlns
+         http://graphml.graphdrawing.org/xmlns/1.0/graphml.xsd">
+
+  <key id="latitude" for="node" attr.name="latitude" attr.type="double"/>
+  <key id="longitude" for="node" attr.name="longitude" attr.type="double"/>
+  <key id="distance_nm" for="edge" attr.name="distance_nm" attr.type="double"/>
+
+  <graph id="G" edgedefault="directed">
+    <node id="LEGE">
+      <data key="latitude">41.901</data>
+      <data key="longitude">2.7606</data>
+    </node>
+    <node id="LEVC">
+      <data key="latitude">39.4893</data>
+      <data key="longitude">-0.4816</data>
+    </node>
+    <node id="WP6">
+      <data key="latitude">41.4</data>
+      <data key="longitude">2.2</data>
+    </node>
+    <node id="WP7">
+      <data key="latitude">42.02</data>
+      <data key="longitude">1.8</data>
+    </node>
+    <node id="WP8">
+      <data key="latitude">40.95</data>
+      <data key="longitude">1.1</data>
+    </node>
+    <node id="WP9">
+      <data key="latitude">41.0</data>
+      <data key="longitude">3.1</data>
+    </node>
+    <edge id="e1" source="LEGE" target="WP6">
+      <data key="distance_nm">39.2</data>
+    </edge>
+    <edge id="e2" source="WP6" target="LEGE">
+      <data key="distance_nm">39.2</data>
+    </edge>
+    <edge id="e3" source="WP6" target="WP8">
+      <data key="distance_nm">56.6</data>
+    </edge>
+    <edge id="e4" source="WP8" target="WP6">
+      <data key="distance_nm">56.6</data>
+    </edge>
+    <edge id="e5" source="LEGE" target="WP7">
+      <data key="distance_nm">43.5</data>
+    </edge>
+    <edge id="e6" source="WP7" target="LEGE">
+      <data key="distance_nm">43.5</data>
+    </edge>
+    <edge id="e7" source="WP7" target="WP8">
+      <data key="distance_nm">71.5</data>
+    </edge>
+    <edge id="e8" source="WP8" target="WP7">
+      <data key="distance_nm">71.5</data>
+    </edge>
+    <edge id="e9" source="LEGE" target="WP9">
+      <data key="distance_nm">56.2</data>
+    </edge>
+    <edge id="e10" source="WP9" target="LEGE">
+      <data key="distance_nm">56.2</data>
+    </edge>
+    <edge id="e11" source="WP9" target="WP8">
+      <data key="distance_nm">90.7</data>
+    </edge>
+    <edge id="e12" source="WP8" target="WP9">
+      <data key="distance_nm">90.7</data>
+    </edge>
+    <edge id="e13" source="WP8" target="LEVC">
+      <data key="distance_nm">113.8</data>
+    </edge>
+    <edge id="e14" source="LEVC" target="WP8">
+      <data key="distance_nm">113.8</data>
+    </edge>
+  </graph>
+</graphml>

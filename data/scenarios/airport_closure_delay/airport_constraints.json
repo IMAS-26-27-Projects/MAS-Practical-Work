@@ -1,0 +1,15 @@
+[
+  {
+    "airport_node": "LEPA",
+    "type": "closure",
+    "affected_movements": "arrivals",
+    "time_windows": [
+      {
+        "start_s": 600,
+        "end_s": 1260
+      }
+    ],
+    "severity": "high",
+    "description": "Runway inspection, no arrivals"
+  }
+]
