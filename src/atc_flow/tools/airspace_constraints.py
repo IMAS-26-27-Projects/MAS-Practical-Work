@@ -7,9 +7,10 @@ Turns the three optional scenario inputs (``weather.json``, ``restricted_zones.j
   spatial (+20 NM and grid spacing), vertical (cruise level +-4000 ft), temporal (hourly
   coverage up to max ETA + max delay) and actual sample values, returning any gaps.
 - :class:`WeatherHazardTool` (Weather Hazard Analyst): applies ``config/hazard_thresholds.yaml``
-  to extract wind per flight level and weather hazard zones (storm with 20 NM buffer,
-  turbulence, icing), merging neighbouring grid cells and using midpoint FL bands so there
-  are no holes between cells or pressure levels.
+  to extract weather hazard zones (storm with 20 NM buffer, turbulence, icing),
+  merging neighbouring grid cells and using midpoint FL bands so there are no holes between
+  cells or pressure levels. The wind per flight level is added to ``01b``
+  by code and is not shown to the agent.
 - :class:`AirspaceRestrictionTool` (Airspace Manager): converts ``restricted_zones.json`` and
   ``airport_constraints.json`` (validating airport nodes against ``airspace.graphml``) into
   :class:`ConstraintZone` entries.
@@ -25,7 +26,6 @@ import math
 from collections import defaultdict, deque
 from pathlib import Path
 
-from crewai.tools import BaseTool
 from pydantic import BaseModel, Field
 
 from atc_flow.models import (
@@ -42,7 +42,7 @@ from atc_flow.models import (
     WindSample,
 )
 from atc_flow.tools.conflict_detection import build_trajectory, load_airspace_graph
-from atc_flow.tools.data_management import load_scenario
+from atc_flow.tools.data_management import ScenarioTool, load_scenario
 from atc_flow.tools.inputs import (
     DEFAULT_THRESHOLDS_PATH,
     PRESSURE_LEVEL_TO_FL,
@@ -70,14 +70,11 @@ STORM_TOP_FL = 450
 __all__ = [
     "PRESSURE_LEVEL_TO_FL",
     "STORM_TOP_FL",
-    "AirspaceRestrictionInput",
     "AirspaceRestrictionTool",
     "AirspaceRestrictionsResult",
     "WeatherCoverageReport",
-    "WeatherHazardInput",
     "WeatherHazardResult",
     "WeatherHazardTool",
-    "WeatherSnapshotInput",
     "WeatherSnapshotTool",
     "analyse_weather_hazards",
     "build_airspace_constraints",
@@ -320,29 +317,26 @@ def check_weather_snapshot(
     )
 
 
-class WeatherSnapshotInput(BaseModel):
-    scenario_dir: str = Field(..., description="Path to the scenario folder")
-
-
-class WeatherSnapshotTool(BaseTool):
+class WeatherSnapshotTool(ScenarioTool):
     name: str = "weather_snapshot"
     description: str = (
-        "Loads weather.json from a scenario folder and checks spatial (+20 NM and spacing), "
+        "Loads weather.json of the scenario and checks spatial (+20 NM and spacing), "
         "vertical (cruise +-4000 ft), temporal (scenario + max delay) and sample-value coverage. "
-        "Returns JSON with coverage metadata and any coverage_gaps; returns present=false if "
-        "weather.json is missing."
+        "It takes no arguments. Returns JSON with coverage metadata and any coverage_gaps; "
+        "returns present=false if weather.json is missing."
     )
-    args_schema: type[BaseModel] = WeatherSnapshotInput
 
-    def _run(self, scenario_dir: str) -> str:
-        return check_weather_snapshot(scenario_dir).model_dump_json(indent=2)
+    def _run(self) -> str:
+        report = check_weather_snapshot(self.scenario_dir)
+        self.used = True
+        return report.model_dump_json(indent=2)
 
 
 # --------------------------------------------------------------------------- WeatherHazardTool
 
 
 class WeatherHazardResult(BaseModel):
-    """Structured output of :class:`WeatherHazardTool`."""
+    """Wind and hazard zones of ``weather.json`` (:class:`WeatherHazardTool` returns the zones)."""
 
     wind: list[WindSample] = Field(
         default_factory=list, description="Wind per grid point, hour and flight level"
@@ -663,21 +657,20 @@ def analyse_weather_hazards(
     return WeatherHazardResult(wind=wind_samples, zones=zones)
 
 
-class WeatherHazardInput(BaseModel):
-    scenario_dir: str = Field(..., description="Path to the scenario folder")
-
-
-class WeatherHazardTool(BaseTool):
+class WeatherHazardTool(ScenarioTool):
     name: str = "weather_hazards"
     description: str = (
-        "Applies hazard_thresholds.yaml to weather.json and returns JSON with wind samples "
-        "per flight level and weather hazard zones (storm with 20 NM buffer, turbulence, icing). "
-        "Returns empty lists if weather.json is missing."
+        "Applies hazard_thresholds.yaml to weather.json and returns JSON with the weather "
+        "hazard zones (storm with 20 NM buffer, turbulence, icing). It takes no arguments. "
+        "Returns an empty list if weather.json is missing."
     )
-    args_schema: type[BaseModel] = WeatherHazardInput
 
-    def _run(self, scenario_dir: str) -> str:
-        return analyse_weather_hazards(scenario_dir).model_dump_json(indent=2)
+    def _run(self) -> str:
+        hazards = analyse_weather_hazards(self.scenario_dir)
+        self.used = True
+        # Without the wind: real weather has thousands of samples (130,000 tokens in one call) and
+        # the agent only needs the zones. Code adds the wind to 01b.
+        return hazards.model_dump_json(indent=2, exclude={"wind"})
 
 
 # ------------------------------------------------------------------------- AirspaceRestrictionTool
@@ -746,21 +739,18 @@ def build_airspace_restriction_zones(scenario_dir: str | Path) -> list[Constrain
     return zones
 
 
-class AirspaceRestrictionInput(BaseModel):
-    scenario_dir: str = Field(..., description="Path to the scenario folder")
-
-
-class AirspaceRestrictionTool(BaseTool):
+class AirspaceRestrictionTool(ScenarioTool):
     name: str = "airspace_restrictions"
     description: str = (
         "Converts restricted_zones.json (circles/polygons with FL band) and "
         "airport_constraints.json (graph nodes without altitude band) into ConstraintZone JSON. "
-        "Missing files produce an empty list."
+        "It takes no arguments. Missing files produce an empty list."
     )
-    args_schema: type[BaseModel] = AirspaceRestrictionInput
 
-    def _run(self, scenario_dir: str) -> str:
-        result = AirspaceRestrictionsResult(zones=build_airspace_restriction_zones(scenario_dir))
+    def _run(self) -> str:
+        zones = build_airspace_restriction_zones(self.scenario_dir)
+        self.used = True
+        result = AirspaceRestrictionsResult(zones=zones)
         return result.model_dump_json(indent=2)
 
 

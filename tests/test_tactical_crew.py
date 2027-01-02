@@ -352,7 +352,11 @@ def test_without_atc_use_llm_the_flow_does_not_call_the_crew(tmp_path, monkeypat
 
 
 @pytest.mark.usefixtures(
-    "data_by_code", "surveillance_by_code", "safety_by_code", "reporting_by_code"
+    "data_by_code",
+    "airspace_constraints_by_code",
+    "surveillance_by_code",
+    "safety_by_code",
+    "reporting_by_code",
 )
 def test_the_flow_uses_the_crew_on_every_attempt(tmp_path, monkeypatch, scripted):
     """Two attempts with the crew: the retry gets the feedback and changes the manoeuvre."""
@@ -374,7 +378,11 @@ def test_the_flow_uses_the_crew_on_every_attempt(tmp_path, monkeypatch, scripted
 
 
 @pytest.mark.usefixtures(
-    "data_by_code", "surveillance_by_code", "safety_by_code", "reporting_by_code"
+    "data_by_code",
+    "airspace_constraints_by_code",
+    "surveillance_by_code",
+    "safety_by_code",
+    "reporting_by_code",
 )
 def test_if_the_llm_fails_the_flow_decides_without_it_and_says_so(tmp_path, monkeypatch, caplog):
     def fail(source):
@@ -392,7 +400,11 @@ def test_if_the_llm_fails_the_flow_decides_without_it_and_says_so(tmp_path, monk
 
 
 @pytest.mark.usefixtures(
-    "data_by_code", "surveillance_by_code", "safety_by_code", "reporting_by_code"
+    "data_by_code",
+    "airspace_constraints_by_code",
+    "surveillance_by_code",
+    "safety_by_code",
+    "reporting_by_code",
 )
 @pytest.mark.parametrize("use_llm", ["false", "true"])
 def test_two_flights_that_may_not_be_moved_need_a_human(tmp_path, monkeypatch, scripted, use_llm):

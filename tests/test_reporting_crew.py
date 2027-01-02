@@ -480,7 +480,7 @@ def test_without_atc_use_llm_the_flow_does_not_call_the_crew(tmp_path, monkeypat
     assert "written by: code" in (tmp_path / REPORT_FILE).read_text()
 
 
-@pytest.mark.usefixtures("data_by_code")
+@pytest.mark.usefixtures("data_by_code", "airspace_constraints_by_code")
 def test_the_flow_runs_the_crew_also_without_conflicts(tmp_path, monkeypatch, scripted):
     monkeypatch.setenv("ATC_USE_LLM", "true")
     llm = scripted(FACTS, texts("No manoeuvre was needed."))
@@ -492,7 +492,11 @@ def test_the_flow_runs_the_crew_also_without_conflicts(tmp_path, monkeypatch, sc
 
 
 @pytest.mark.usefixtures(
-    "data_by_code", "surveillance_by_code", "tactical_by_code", "safety_by_code"
+    "data_by_code",
+    "airspace_constraints_by_code",
+    "surveillance_by_code",
+    "tactical_by_code",
+    "safety_by_code",
 )
 def test_if_the_llm_fails_the_report_is_written_and_says_so(tmp_path, monkeypatch):
     def fail(*args):

@@ -441,7 +441,11 @@ def test_without_atc_use_llm_the_flow_does_not_call_the_crew(tmp_path, monkeypat
 
 
 @pytest.mark.usefixtures(
-    "data_by_code", "surveillance_by_code", "tactical_by_code", "reporting_by_code"
+    "data_by_code",
+    "airspace_constraints_by_code",
+    "surveillance_by_code",
+    "tactical_by_code",
+    "reporting_by_code",
 )
 def test_the_rejection_of_the_crew_starts_a_retry(tmp_path, monkeypatch, scripted):
     """The supervisor rejects a safe climb with a reason, and accepts the next manoeuvre."""
@@ -465,7 +469,11 @@ def test_the_rejection_of_the_crew_starts_a_retry(tmp_path, monkeypatch, scripte
 
 
 @pytest.mark.usefixtures(
-    "data_by_code", "surveillance_by_code", "tactical_by_code", "reporting_by_code"
+    "data_by_code",
+    "airspace_constraints_by_code",
+    "surveillance_by_code",
+    "tactical_by_code",
+    "reporting_by_code",
 )
 def test_if_the_llm_fails_the_flow_decides_without_it_and_says_so(tmp_path, monkeypatch):
     def fail(folder):
@@ -480,7 +488,12 @@ def test_if_the_llm_fails_the_flow_decides_without_it_and_says_so(tmp_path, monk
     assert f"- LLM failed, decided by code: {step}\n" in (tmp_path / "report.md").read_text()
 
 
-@pytest.mark.usefixtures("data_by_code", "surveillance_by_code", "reporting_by_code")
+@pytest.mark.usefixtures(
+    "data_by_code",
+    "airspace_constraints_by_code",
+    "surveillance_by_code",
+    "reporting_by_code",
+)
 def test_without_manoeuvres_the_llm_is_not_called(tmp_path, monkeypatch, scripted):
     """Neither flight may be moved: 04 only has the unsolved conflict."""
     scenario = shutil.copytree(SCENARIOS / "sample_conflict", tmp_path / "ambulances")
