@@ -331,13 +331,15 @@ def test_with_atc_use_llm_02_has_the_crew_classification(tmp_path, monkeypatch):
 )
 def test_the_flow_reaches_the_report_when_the_crew_fails(tmp_path, monkeypatch):
     def rejected(*args):
-        raise ValueError("Analyst answer rejected: missing conflicts: AC1-AC2@337.5")
+        raise ValueError("Analyst answer rejected: missing conflicts\n  AC1-AC2@337.5\n# more")
 
     monkeypatch.setenv("ATC_USE_LLM", "true")
     monkeypatch.setattr(module, "classify_with_crew", rejected)
     run("sample_conflict_2", tmp_path)
     report = (tmp_path / "report.md").read_text()
-    assert "Conflicts classified by: fallback (crew failed: ValueError" in report
+    # Only the first line of the error, or it would break the list.
+    error = "ValueError: Analyst answer rejected: missing conflicts"
+    assert f"- Conflicts classified by: fallback (crew failed: {error})\n" in report
 
 
 @pytest.mark.usefixtures(

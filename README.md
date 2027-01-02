@@ -6,7 +6,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%20%E2%80%93%203.13-3776AB)
 ![CrewAI](https://img.shields.io/badge/CrewAI-1.15.22-FF5A50)
 ![Separation](https://img.shields.io/badge/separation-5%20NM%20%2F%201000%20ft-2E5F8A)
-![Status](https://img.shields.io/badge/status-Task%202%20(flow%20skeleton)-B4462B)
+![Status](https://img.shields.io/badge/status-final%20delivery-2E8B57)
 
 Practical work of *Introduction to Multi-Agent Systems* (IMAS), Master in Artificial Intelligence, ETSE-URV, 2026-27. **Team 11**.
 
@@ -19,7 +19,7 @@ Practical work of *Introduction to Multi-Agent Systems* (IMAS), Master in Artifi
 - **One detector, one source of truth.** Every conflict, aircraft-aircraft or aircraft-zone, is found by the same function, ported from the course notebook and covered by tests.
 - **A bounded feedback loop.** Rejected manoeuvres go back to Tactical Resolution at most twice; the counter lives in the flow state, so no model can skip it. What is still unsafe after that is flagged for a human controller.
 - **Every crew can be run and tested alone.** Crews communicate only through typed intermediate files in `output/`.
-- **Runs without an LLM in CI.** The flow runs end to end with deterministic placeholders, so the structure and the routers are tested on every pull request.
+- **Runs without an LLM in CI.** The flow also runs end to end with deterministic code, so the structure and the routers are tested on every pull request.
 
 ## Table of contents
 
@@ -97,7 +97,7 @@ Each agent is inspired by a real role in air traffic management. All crews use a
 
 **Change after Task 1.** Following the lecturer's feedback on the design presentation, the Tactical Resolution crew gets a second agent that preprocesses the incoming data, so the Executive Controller only chooses among options that a tool has already simulated. Its tool also groups the conflicts into independent clusters, which is what a future parallel resolution per cluster would need ([#32](../../issues/32)).
 
-To keep the new agent's input small, Tactical Resolution never reads the raw files. **`02_surveillance.json` is its self-contained input on the first attempt**: code adds to each conflict the aircraft that may be moved, their handling rules and the nearby constraint zones (these arrive with [#40](../../issues/40), when `01b` has zones). **`04_safety_validation.json` is its self-contained input on a retry**: code merges the supervisor's review with the rejected manoeuvre, the conflicts that remain after it (with their context, also new ones), the conflict copied from `02` and the manoeuvres rejected in earlier attempts. The flow picks the file from the iteration counter, and the options tool reads `01`, `01b` and `03` from disk to simulate the candidates. No agent writes numbers: the options and the clusters come from the tool, the Conflict Analyst, the Executive Controller and the ATC Supervisor return only labels, ids and explanations, and code merges them with the facts (checked by a test).
+To keep the new agent's input small, Tactical Resolution never reads the raw files. **`02_surveillance.json` is its self-contained input on the first attempt**: code adds to each conflict the aircraft that may be moved, their handling rules and the nearby constraint zones. **`04_safety_validation.json` is its self-contained input on a retry**: code merges the supervisor's review with the rejected manoeuvre, the conflicts that remain after it (with their context, also new ones), the conflict copied from `02` and the manoeuvres rejected in earlier attempts. The flow picks the file from the iteration counter, and the options tool reads `01`, `01b` and, on a retry, the approved manoeuvres of `04` from disk to simulate the candidates. No agent writes numbers: the options and the clusters come from the tool, the Conflict Analyst, the Executive Controller and the ATC Supervisor return only labels, ids and explanations, and code merges them with the facts (checked by a test).
 
 ### Routers
 
@@ -110,21 +110,22 @@ Both routers are plain Python functions of the flow, not agents:
 
 ## Project status and roadmap
 
-The full design is documented in the Task 1 report. The code is being built in the order below; every item is a GitHub issue on the [project board](https://github.com/orgs/IMAS-26-27-Projects/projects/1).
+The full design is documented in the report ([`docs/task3/`](docs/task3/)). Every item is a GitHub issue on the [project board](https://github.com/orgs/IMAS-26-27-Projects/projects/1).
 
 | Component | Status |
 |---|---|
-| Deterministic conflict detector (aircraft-aircraft) and `ConflictDetectionTool` | ✅ Implemented and tested |
+| Deterministic conflict detector (aircraft, constraint zones and wind) and `ConflictDetectionTool` | ✅ Implemented and tested |
 | Complete flow: six crews, both routers, bounded retry loop, running without an LLM | ✅ Task 2 · [#31](../../issues/31) |
 | CI: lint, tests and a flow run on every scenario | ✅ Running |
 | Pydantic models of the intermediate files | ✅ Task 2 · [#30](../../issues/30) |
 | Skeletons of the six crews | ✅ Task 2 · [#13](../../issues/13) |
 | Second Tactical Resolution agent, self-contained `02` and `04` | ✅ Task 2 · [#32](../../issues/32) |
-| Flow plot ([`docs/task2/flow_plot/`](docs/task2/flow_plot/)) and Task 2 ZIP | 🔄 Task 2 · [#15](../../issues/15) |
-| Optional inputs, Open-Meteo snapshot script, own scenarios | ⏳ Final · [#33](../../issues/33), [#34](../../issues/34) |
-| Custom tools (zones, severity, simulator, phraseology, ...) | ⏳ Final · [#36](../../issues/36)–[#42](../../issues/42) |
-| Full agents and tasks of each crew | ⏳ Final · [#43](../../issues/43)–[#48](../../issues/48) |
-| End-to-end evaluation with the LLM, final report and slides | ⏳ Final · [#49](../../issues/49)–[#51](../../issues/51) |
+| Flow plot ([`docs/task2/flow_plot/`](docs/task2/flow_plot/)) and Task 2 ZIP | ✅ Task 2 · [#15](../../issues/15) |
+| Optional inputs and Open-Meteo snapshot script | ✅ Final · [#33](../../issues/33) |
+| Own scenarios | 🔄 Final · [#34](../../issues/34) |
+| Custom tools (zones, severity, simulator, phraseology, ...) | ✅ Final · [#36](../../issues/36)–[#42](../../issues/42) |
+| Full agents and tasks of each crew | ✅ Final · [#43](../../issues/43)–[#48](../../issues/48) |
+| End-to-end evaluation with the LLM, final report and slides | 🔄 Final · [#49](../../issues/49)–[#51](../../issues/51) |
 
 ## Getting started
 
@@ -161,7 +162,7 @@ Every crew obtains its LLM through `get_llm()` (`src/atc_flow/llm.py`), so you c
 | `LLM_TIMEOUT_S` | Seconds to wait for one answer of the LLM before the call is repeated (two times at most) | `30` (`120` with Ollama) |
 | `ATC_SCENARIO` | Scenario folder used by `crewai run` | `data/scenarios/sample_conflict` |
 | `ATC_OUTPUT` | Folder for the intermediate files and the report | `output` |
-| `ATC_USE_LLM` | `true` runs the crews that are ready; otherwise each step runs its deterministic placeholder (no LLM, as in CI) | `false` |
+| `ATC_USE_LLM` | `true` runs the crews with the LLM; otherwise each step runs deterministic code (no LLM, as in CI) | `false` |
 | `VPN_USER` | URV username for `scripts/vpn.sh` and `scripts/vpn_mac.sh` (never commit) | empty |
 
 **Switching between LLM backends**
@@ -204,7 +205,7 @@ ATC_SCENARIO=data/scenarios/sample_conflict_2 ATC_OUTPUT=output/c2 uv run kickof
 
 The intermediate files and `report.md` are written to `ATC_OUTPUT`.
 
-By default no LLM is called. To run the crews that are ready with the LLM of `.env`:
+By default no LLM is called. To run the crews with the LLM of `.env`:
 
 ```bash
 ATC_USE_LLM=true uv run crewai run
@@ -276,8 +277,8 @@ uv run python scripts/evaluate.py --runs 5 --llm --out docs/final/results
 
 Each run writes its intermediate files to `output/evaluation/runs/<scenario>/run_<k>/`. The script writes `results.csv` (one row per run: route, conflicts, manoeuvres, approvals, retries, flagged conflicts, runtime, tokens, fallbacks, error) and `results.md` (summary per scenario, then the failed runs) to `--out`. The CSV is saved after each run, so Ctrl+C keeps the finished ones. It exits with 1 if any run failed.
 
-- **Safety check.** After each run the detector checks the plans and zones of the scenario again, with the approved manoeuvres of `04` applied. A run fails if any conflict is left that was not flagged for a human controller.
-- **LLM results.** `--llm` sets `ATC_USE_LLM=true`, so only the crews that are ready use the LLM. If a crew fails, code decides and the run goes on: the column *OK, LLM only* leaves those runs out, and the runs without any LLM call.
+- **Safety check.** After each run the detector checks the plans and zones of the scenario again, with the approved manoeuvres of `04` applied. A run fails if any conflict is left that was not flagged for a human controller. The only exception is a conflict that appears because a rejected manoeuvre is not flown, if the report gives it to the human controller.
+- **LLM results.** `--llm` sets `ATC_USE_LLM=true`, so the crews use the LLM. If a crew fails, code decides and the run goes on: the column *OK, LLM only* leaves those runs out, and the runs without any LLM call.
 - **Before committing results**, read the errors in both tables: API keys are hidden, but the repository is public.
 
 **Observability.** To inspect what each agent decided, which tool it called and with which arguments, enable CrewAI traces with `uv run crewai traces enable`; the run prints a link to its trace. Traces may contain prompts and outputs: check them before sharing a link.
@@ -349,8 +350,9 @@ Missing optional files are read as empty lists (`None` for `weather.json`), so t
 | `priority_flight` | A `STS/MEDEVAC` and a `7700` flight, each in conflict with a normal one | 2 conflicts, the other aircraft are moved |
 | `invalid_plans` | Unknown node, missing airway and unknown aircraft | 3 plans rejected and reported, no conflict |
 | `retry_then_flag` | Head-on on one long airway, with traffic at the other levels | 2 retries, then *requires human controller* |
+| `wind_conflict` | Crossing airways with a 50 kt east wind | 1 conflict at t = 540 s, which does not exist without wind |
 
-The three `sample_*` scenarios come from the course. The others use real airport coordinates and a real weather snapshot; each folder has a `README.md` with its purpose and expected result.
+The three `sample_*` scenarios come from the course. `wind_conflict` is synthetic. The others use real airport coordinates and a real weather snapshot. Each of our scenarios has a `README.md` with its purpose and expected result.
 
 **Outputs** (in `ATC_OUTPUT`)
 
@@ -389,7 +391,8 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 │   ├── evaluation.py               end-to-end evaluation: runs, safety check, results tables
 │   ├── llm.py                      shared get_llm() loader from .env
 │   ├── models.py                   Pydantic models of the intermediate files (the contract)
-│   ├── crews/                      one folder per crew: config/agents.yaml, config/tasks.yaml, <crew>.py
+│   ├── crews/                      one folder per crew: config/agents.yaml, config/tasks.yaml, <crew>.py;
+│   │                               guardrails.py checks their answers
 │   └── tools/
 │       ├── airspace_constraints.py WeatherSnapshotTool, WeatherHazardTool, AirspaceRestrictionTool
 │       ├── conflict_detection.py   deterministic detector (no LLM), Pydantic models
@@ -398,8 +401,10 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 │       ├── inputs.py               schemas and loaders for optional scenario inputs
 │       ├── manoeuvres.py           ManoeuvreSimulatorTool and ResolutionOptionsTool
 │       ├── phraseology.py          PhraseologyTool: standard radio instruction of each approved manoeuvre
+│       ├── report.py               ReportFactsTool, final check and Markdown of report.md
 │       ├── severity.py             SeverityTool: type, severity and order of the conflicts
-│       └── zones.py                distance to the constraint zones, nearby zones
+│       ├── validation.py           facts of Safety Validation: what each manoeuvre leaves behind
+│       └── zones.py                conflicts with the constraint zones, nearby zones
 ├── data/scenarios/                 one folder per scenario
 ├── tests/                          pytest suite (no LLM unless marked)
 ├── scripts/
@@ -407,7 +412,6 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 │   ├── check_llm.py                LLM connectivity check against .env
 │   ├── evaluate.py                 runs the flow on every scenario N times, writes results.csv/md
 │   ├── fetch_weather.py            one-shot Open-Meteo snapshot downloader
-│   ├── setup_board.sh              issues and project board
 │   ├── vpn.sh                      URV VPN on Linux, to reach the department LLM
 │   └── vpn_mac.sh                  the same on a Mac
 ├── docs/
@@ -479,7 +483,7 @@ All members co-edit the reports.
 - Open-Meteo. *Weather Forecast API documentation.* [open-meteo.com](https://open-meteo.com/en/docs)
 - M. Wooldridge. *An Introduction to MultiAgent Systems*, 2nd ed. Wiley, 2009.
 
-The complete bibliography is in [`docs/task1/sections/references.bib`](docs/task1/sections/references.bib).
+The complete bibliography is in [`docs/task3/sections/references.bib`](docs/task3/sections/references.bib).
 
 ## License and acknowledgements
 

@@ -6,7 +6,8 @@
   priority level and handling rules, with the table ``STATUS_RULES``.
 
 Loading, validation and trajectories reuse the functions of the detector, so the crew and the
-detector always work with the same numbers. An invalid flight plan is rejected with its reasons
+detector work with the same numbers. The nominal trajectories have no wind: it arrives later, in
+``01b``, and the detector applies it. An invalid flight plan is rejected with its reasons
 and never repaired.
 """
 

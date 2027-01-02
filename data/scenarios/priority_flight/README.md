@@ -5,7 +5,8 @@
 
 **Expected result**
 
-- Two conflicts: `AC3-AC4` at about t = 445 s and `AC1-AC2` at about t = 934 s, both critical.
+- Two conflicts: `AC3-AC4` at about t = 445 s, critical, and `AC1-AC2` at about
+  t = 934 s, high.
 - Only AC2 and AC4 may be moved. Without an LLM, AC2 climbs to FL320 and AC4 to FL380.
 - AC1 and AC3 keep their flight plans. Without their status, they would be the ones moved.
 - Route: `conflicts_detected -> all_approved`.

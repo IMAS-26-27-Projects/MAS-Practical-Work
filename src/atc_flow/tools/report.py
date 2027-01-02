@@ -394,7 +394,9 @@ def render_report(
     if data.flight_plans:
         classified = surveillance.classified_by
         if surveillance.crew_error:
-            classified += f" (crew failed: {surveillance.crew_error})"
+            # Only the first line, as in the other steps: more lines would break the list.
+            error = (surveillance.crew_error.strip().splitlines() or [""])[0]
+            classified += f" (crew failed: {error})"
         lines.append(f"- Conflicts classified by: {classified}")
     lines.append(f"- Texts of this report written by: {content.written_by}")
     lines += [f"- LLM failed, decided by code: {step}" for step in fallback_steps]

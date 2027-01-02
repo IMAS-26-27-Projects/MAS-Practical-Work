@@ -9,12 +9,10 @@
                 rejected and iteration == 2 -> reporting, flagged "requires human controller"
                 no allowed manoeuvre        -> reporting, flagged as well
 
-Each step is a deterministic placeholder (marked ``TODO(crew)``) until its crew issue
-(#43-#48) replaces it with the crew kickoff. A step whose crew is ready runs the crew only when
-``ATC_USE_LLM=true``; otherwise it keeps the deterministic code, so the flow runs end to end
-without an LLM (CI), the routers decide on real data and ``crewai flow plot`` draws the whole
-design. All six crews are ready (#43-#48). If the LLM fails, the step uses the
-deterministic code and says so in the report: Surveillance records it in ``02``, the others in
+Each step runs its crew (#43-#48) when ``ATC_USE_LLM=true``; otherwise it runs deterministic code,
+so the flow runs end to end without an LLM (CI) and the routers decide on real data. If the LLM
+fails, the step also uses the deterministic code and says so in the report: Surveillance records
+it in ``02``, the others in
 ``state.fallback_steps``. Every step reads and writes its intermediate file in ``output/`` with the
 models of ``models.py``.
 
@@ -25,7 +23,7 @@ skip the retry limit.
 Run:
     crewai run                                  # default scenario
     ATC_SCENARIO=data/scenarios/sample_no_conflict crewai run
-    ATC_USE_LLM=true crewai run                 # run the crews that are ready (needs an LLM)
+    ATC_USE_LLM=true crewai run                 # run the crews (needs an LLM)
     crewai flow plot                            # opens the diagram, copied to docs/task2/
 """
 
