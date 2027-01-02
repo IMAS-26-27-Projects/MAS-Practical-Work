@@ -1,0 +1,24 @@
+[
+  {
+    "zone_id": "MIL1",
+    "type": "military",
+    "geometry": {
+      "kind": "circle",
+      "center": {
+        "latitude": 39.84,
+        "longitude": 2.62
+      },
+      "radius_nm": 6.0
+    },
+    "lower_fl": 0,
+    "upper_fl": 460,
+    "time_windows": [
+      {
+        "start_s": 0,
+        "end_s": 662
+      }
+    ],
+    "severity": "high",
+    "description": "Military exercise north of Palma, active until t = 662 s"
+  }
+]

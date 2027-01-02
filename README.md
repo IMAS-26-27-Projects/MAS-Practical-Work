@@ -349,6 +349,9 @@ Missing optional files are read as empty lists (`None` for `weather.json`), so t
 | `priority_flight` | A `STS/MEDEVAC` and a `7700` flight, each in conflict with a normal one | 2 conflicts, the other aircraft are moved |
 | `invalid_plans` | Unknown node, missing airway and unknown aircraft | 3 plans rejected and reported, no conflict |
 | `retry_then_flag` | Head-on on one long airway, with traffic at the other levels | 2 retries, then *requires human controller* |
+| `storm_reroute` | Girona - Valencia through a real storm over Barcelona | Aircraft-zone conflict: AC1 is rerouted inland |
+| `restricted_zone_active_window` | Military zone active only until t = 662 s | Only AC1 enters in time: it slows down and arrives after the window |
+| `airport_closure_delay` | Palma closed for arrivals during 11 minutes | AC1 waits 7 minutes on the ground |
 
 The three `sample_*` scenarios come from the course. The others use real airport coordinates and a real weather snapshot; each folder has a `README.md` with its purpose and expected result.
 
