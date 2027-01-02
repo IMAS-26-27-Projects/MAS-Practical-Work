@@ -20,13 +20,13 @@ SCENARIOS = Path(__file__).resolve().parents[1] / "data" / "scenarios"
 # scenario: ({pair: time of the conflict in s}, route)
 EXPECTED = {
     "no_conflict_real_weather": ({}, [NO_CONFLICTS]),
-    "head_on_level_change": ({"AC1-AC2": 446}, [CONFLICTS, ALL_APPROVED]),
-    "priority_flight": ({"AC1-AC2": 949, "AC3-AC4": 446}, [CONFLICTS, ALL_APPROVED]),
+    "head_on_level_change": ({"AC1-AC2": 447}, [CONFLICTS, ALL_APPROVED]),
+    "priority_flight": ({"AC1-AC2": 934, "AC3-AC4": 445}, [CONFLICTS, ALL_APPROVED]),
     "invalid_plans": ({}, [NO_CONFLICTS]),
-    "retry_then_flag": ({"AC1-AC2": 1075}, [CONFLICTS, RETRY, RETRY, FLAGGED]),
-    "storm_reroute": ({"AC1-WX1": 132}, [CONFLICTS, ALL_APPROVED]),
-    "restricted_zone_active_window": ({"AC1-MIL1": 636}, [CONFLICTS, ALL_APPROVED]),
-    "airport_closure_delay": ({"AC1-APT-LEPA": 872}, [CONFLICTS, ALL_APPROVED]),
+    "retry_then_flag": ({"AC1-AC2": 1091}, [CONFLICTS, RETRY, RETRY, FLAGGED]),
+    "storm_reroute": ({"AC1-WX1": 137}, [CONFLICTS, ALL_APPROVED]),
+    "restricted_zone_active_window": ({"AC1-MIL1": 652}, [CONFLICTS, ALL_APPROVED]),
+    "airport_closure_delay": ({"AC1-APT-LEPA": 894}, [CONFLICTS, ALL_APPROVED]),
 }
 
 

@@ -5,7 +5,7 @@
 
 **Expected result**
 
-- One aircraft-zone conflict, `AC1-WX1` at about t = 132 s. `WX1` is the storm: 20 NM around the
+- One aircraft-zone conflict, `AC1-WX1` at about t = 137 s. `WX1` is the storm: 20 NM around the
   weather point with CAPE >= 1000 J/kg, up to FL450, during the whole flight.
 - No level change is enough (at most 4000 ft), and speed changes are not allowed for weather.
 - Without an LLM, AC1 is rerouted inland: `LEGE WP7 WP8 LEVC`. The offshore route (`WP9`) is also

@@ -13,7 +13,7 @@ Each step is a deterministic placeholder (marked ``TODO(crew)``) until its crew 
 (#43-#48) replaces it with the crew kickoff. A step whose crew is ready runs the crew only when
 ``ATC_USE_LLM=true``; otherwise it keeps the deterministic code, so the flow runs end to end
 without an LLM (CI), the routers decide on real data and ``crewai flow plot`` draws the whole
-design. Ready: all but Airspace Constraints (#44). If the LLM fails, the step uses the
+design. All six crews are ready (#43-#48). If the LLM fails, the step uses the
 deterministic code and says so in the report: Surveillance records it in ``02``, the others in
 ``state.fallback_steps``. Every step reads and writes its intermediate file in ``output/`` with the
 models of ``models.py``.
@@ -41,6 +41,7 @@ from typing import TypeVar
 from crewai.flow import Flow, listen, or_, router, start
 from pydantic import BaseModel, Field
 
+from atc_flow.crews.airspace_constraints_crew import run_airspace_constraints_crew
 from atc_flow.crews.data_management_crew import run_data_management_crew
 from atc_flow.crews.reporting_crew import run_reporting_crew
 from atc_flow.crews.safety_validation_crew import run_safety_crew
@@ -64,6 +65,7 @@ from atc_flow.models import (
     TacticalOutput,
     write_output,
 )
+from atc_flow.tools.airspace_constraints import build_airspace_constraints
 from atc_flow.tools.data_management import prepare_scenario
 from atc_flow.tools.manoeuvres import best_manoeuvres, load_situation, tactical_output
 from atc_flow.tools.report import write_report
@@ -178,13 +180,26 @@ class ATCFlow(Flow[ATCState]):
 
     @listen(data_management)
     def airspace_constraints(self):
-        """TODO(crew): Airspace Constraints Crew - wind and constraint zones.
+        """Airspace Constraints Crew (#44), or the functions of its tools without an LLM.
 
-        The optional inputs (weather, restricted zones, airport constraints) are not read yet,
-        so the file has no wind and no zones, as for the course scenarios.
+        Both ways write the same 01b numbers: the guardrails only accept answers that match
+        the tools. If the LLM fails, ``_run_crew`` logs a warning, records the step and error
+        in ``state.fallback_steps``, and code writes the deterministic result.
         """
-        self.state.constraints = AirspaceConstraintsOutput()
-        write_output(self._path(AIRSPACE_CONSTRAINTS_FILE), self.state.constraints)
+        by_code = build_airspace_constraints(self.state.scenario_dir)
+        self.state.constraints = (
+            self._run_crew(
+                "airspace_constraints",
+                lambda: run_airspace_constraints_crew(
+                    self.state.scenario_dir, self.state.output_dir
+                ),
+            )
+            if llm_enabled()
+            else None
+        )
+        if self.state.constraints is None:
+            self.state.constraints = by_code
+            write_output(self._path(AIRSPACE_CONSTRAINTS_FILE), self.state.constraints)
 
     @listen(airspace_constraints)
     def surveillance(self):

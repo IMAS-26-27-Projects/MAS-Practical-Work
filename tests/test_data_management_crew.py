@@ -325,7 +325,11 @@ def test_without_atc_use_llm_the_flow_does_not_call_the_crew(tmp_path, monkeypat
 
 
 @pytest.mark.usefixtures(
-    "surveillance_by_code", "tactical_by_code", "safety_by_code", "reporting_by_code"
+    "airspace_constraints_by_code",
+    "surveillance_by_code",
+    "tactical_by_code",
+    "safety_by_code",
+    "reporting_by_code",
 )
 def test_with_atc_use_llm_the_flow_runs_the_crew(mixed, tmp_path, monkeypatch, scripted):
     monkeypatch.setenv("ATC_USE_LLM", "true")
@@ -339,7 +343,11 @@ def test_with_atc_use_llm_the_flow_runs_the_crew(mixed, tmp_path, monkeypatch, s
 
 
 @pytest.mark.usefixtures(
-    "surveillance_by_code", "tactical_by_code", "safety_by_code", "reporting_by_code"
+    "airspace_constraints_by_code",
+    "surveillance_by_code",
+    "tactical_by_code",
+    "safety_by_code",
+    "reporting_by_code",
 )
 def test_if_the_llm_fails_the_flow_goes_on_and_says_so(mixed, tmp_path, monkeypatch, caplog):
     def fail(*args):

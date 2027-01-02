@@ -433,7 +433,9 @@ def candidate_changes(
         yield change("reroute", new_route=route)
 
     # Holding after the conflict cannot solve it, so only the waypoints before it are tried.
-    points = build_trajectory(plan, aircraft, situation.graph)[1:-1]
+    points = build_trajectory(plan, aircraft, situation.graph, wind=situation.constraints.wind)[
+        1:-1
+    ]
     before = [p.node_id for p in points if p.time_s < conflict.time_to_conflict_s]
     for delay_s in range(DELAY_STEP_S, MAX_DELAY_S + 1, DELAY_STEP_S):
         for hold_node in [None, *dict.fromkeys(before)]:

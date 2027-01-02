@@ -5,7 +5,7 @@ to t = 1260 s.
 
 **Expected result**
 
-- One airport conflict, `AC1-APT-LEPA` at about t = 872 s, when AC1 would land.
+- One airport conflict, `AC1-APT-LEPA` at about t = 894 s, when AC1 would land.
 - AC2 takes off from Palma during the closure and AC3 lands after it: no conflict.
 - Another level does not help, the largest speed change is too small and there is no other path.
   Without an LLM, AC1 waits 7 minutes on the ground in Barcelona.

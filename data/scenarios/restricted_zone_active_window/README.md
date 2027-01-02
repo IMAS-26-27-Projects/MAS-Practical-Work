@@ -6,13 +6,13 @@ active until t = 662 s.
 
 | Aircraft | In the zone |
 |---|---|
-| AC1 (FL300) | Enters at about t = 636 s, just before the zone closes: conflict |
+| AC1 (FL300) | Enters at about t = 652 s, just before the zone closes: conflict |
 | AC2 (FL300, same route, 10 minutes later) | After the window: no conflict |
 | AC3 (FL320, opposite direction) | After the window: no conflict |
 
 **Expected result**
 
-- One aircraft-zone conflict, `AC1-MIL1` at about t = 636 s.
+- One aircraft-zone conflict, `AC1-MIL1` at about t = 652 s.
 - No level change is enough, and there is no other path. Without an LLM, AC1 flies a little slower
   and arrives when the zone is no longer active.
 - Route: `conflicts_detected -> all_approved`.

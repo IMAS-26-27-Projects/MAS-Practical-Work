@@ -9,11 +9,13 @@ from crewai.llms.providers.openai.completion import OpenAICompletion
 from atc_flow import main
 from atc_flow.crews.surveillance_crew.surveillance_crew import run_surveillance
 from atc_flow.models import (
+    AIRSPACE_CONSTRAINTS_FILE,
     DATA_MANAGEMENT_FILE,
     SAFETY_VALIDATION_FILE,
     TACTICAL_RESOLUTION_FILE,
     write_output,
 )
+from atc_flow.tools.airspace_constraints import build_airspace_constraints
 from atc_flow.tools.data_management import prepare_scenario
 from atc_flow.tools.manoeuvres import best_manoeuvres, load_situation, tactical_output
 from atc_flow.tools.report import content_by_code, load_report_case, write_report
@@ -54,6 +56,18 @@ def data_by_code(monkeypatch):
         return data
 
     monkeypatch.setattr(main, "run_data_management_crew", by_code)
+
+
+@pytest.fixture
+def airspace_constraints_by_code(monkeypatch):
+    """With ATC_USE_LLM=true, the flow does not run the Airspace Constraints crew."""
+
+    def by_code(scenario_dir, output_dir):
+        constraints = build_airspace_constraints(scenario_dir)
+        write_output(Path(output_dir) / AIRSPACE_CONSTRAINTS_FILE, constraints)
+        return constraints
+
+    monkeypatch.setattr(main, "run_airspace_constraints_crew", by_code)
 
 
 @pytest.fixture
