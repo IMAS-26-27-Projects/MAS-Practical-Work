@@ -5,7 +5,7 @@ Barcelona - Palma in opposite directions at FL300. AC3 flies above AC1 at FL320.
 
 **Expected result**
 
-- One head-on conflict, `AC1-AC2` at about t = 446 s.
+- One head-on conflict, `AC1-AC2` at about t = 447 s.
 - FL320 is taken by AC3, so without an LLM AC1 descends to FL280.
 - Route: `conflicts_detected -> all_approved`.
 

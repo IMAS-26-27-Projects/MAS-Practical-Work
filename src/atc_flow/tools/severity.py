@@ -164,10 +164,12 @@ def detect_with_context(
     plans = data.flight_plans if plans is None else plans
     aircraft = {a.id: a for a in data.aircraft}
     altitude = {p.aircraft_id: p.cruise_altitude_ft for p in plans}
-    detection = detect_conflicts(data.aircraft, list(plans), graph, zones=constraints.zones)
+    detection = detect_conflicts(
+        data.aircraft, list(plans), graph, zones=constraints.zones, wind=constraints.wind
+    )
     in_conflict = {a for c in detection.conflicts for a in (c.aircraft_1, c.aircraft_2)}
     trajectories = {
-        p.aircraft_id: build_trajectory(p, aircraft[p.aircraft_id], graph)
+        p.aircraft_id: build_trajectory(p, aircraft[p.aircraft_id], graph, wind=constraints.wind)
         for p in plans
         if p.aircraft_id in in_conflict
     }
