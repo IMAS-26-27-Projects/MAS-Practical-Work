@@ -491,9 +491,9 @@ def test_duplicate_zone_ids_across_files_raise_error(tmp_path: Path) -> None:
 # ------------------------------------------------------------------------ Combined + CrewAI tools
 
 
-def test_tool_schemas_only_expose_scenario_dir() -> None:
+def test_tools_take_no_arguments() -> None:
     for tool_cls in (WeatherSnapshotTool, WeatherHazardTool, AirspaceRestrictionTool):
-        assert set(tool_cls().args_schema.model_fields) == {"scenario_dir"}
+        assert tool_cls().args_schema.model_fields == {}
 
 
 def test_combined_output_validates_and_is_deterministic(tmp_path: Path) -> None:
@@ -527,11 +527,15 @@ def test_combined_output_validates_and_is_deterministic(tmp_path: Path) -> None:
     assert any(z.type == "turbulence" and z.severity == "high" for z in roundtrip.zones)
     assert any(z.zone_id == "APT-B" and z.source == "airport" for z in roundtrip.zones)
 
-    snap_json = WeatherSnapshotTool()._run(scenario_dir=str(scenario))
+    snap_json = WeatherSnapshotTool(scenario_dir=str(scenario)).run()
     assert WeatherCoverageReport.model_validate_json(snap_json).present is True
 
-    haz_json = WeatherHazardTool()._run(scenario_dir=str(scenario))
-    assert len(WeatherHazardResult.model_validate_json(haz_json).zones) == 2
+    haz_json = WeatherHazardTool(scenario_dir=str(scenario)).run()
+    assert "wind" not in json.loads(haz_json)  # too much data for an agent; code adds it to 01b
+    assert WeatherHazardResult.model_validate_json(haz_json).zones == [
+        z for z in out1.zones if z.source == "weather"
+    ]
+    assert out1.wind
 
-    res_json = AirspaceRestrictionTool()._run(scenario_dir=str(scenario))
+    res_json = AirspaceRestrictionTool(scenario_dir=str(scenario)).run()
     assert len(AirspaceRestrictionsResult.model_validate_json(res_json).zones) == 1
