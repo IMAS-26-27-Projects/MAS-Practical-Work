@@ -30,7 +30,9 @@ from atc_flow.evaluation import (
 )
 from atc_flow.main import ATCFlow
 from atc_flow.models import (
+    REPORT_FILE,
     SAFETY_VALIDATION_FILE,
+    Manoeuvre,
     SafetyValidationOutput,
     SupervisorReview,
     SupervisorReviews,
@@ -38,6 +40,7 @@ from atc_flow.models import (
     write_output,
 )
 from atc_flow.tools.data_management import prepare_scenario
+from atc_flow.tools.manoeuvres import apply_manoeuvre
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIOS = ROOT / "data" / "scenarios"
@@ -218,6 +221,66 @@ def test_a_flagged_conflict_does_not_hide_another_of_the_same_pair(tmp_path, mon
     assert (result.approved, result.flagged) == (1, 1)
     assert result.status == "residual_conflict"
     assert {flagged, result.residual_conflicts} == {"AC1-AC2@112.5", "AC1-AC2@337.5"}
+
+
+@pytest.fixture
+def not_flown(tmp_path, monkeypatch) -> tuple[Path, Path, str]:
+    """AC1 climbs to the level of AC3, which is safe only if AC3 waits on the ground. The delay of
+    AC3 is rejected, so it is not flown and AC1 meets AC3. Returns scenario, output and that pair.
+    """
+    scenario = copy_scenario("sample_conflict", tmp_path / "not_flown")
+    aircraft = json.loads((scenario / "aircraft.json").read_text())
+    plans = json.loads((scenario / "flight_plans.json").read_text())
+    second = next(p for p in plans if p["aircraft_id"] == "AC2")
+    aircraft.append(aircraft[0] | {"id": "AC3"})
+    plans.append(
+        second | {"aircraft_id": "AC3", "departure_time_s": 60, "cruise_altitude_ft": 32000}
+    )
+    closure = {
+        "airport_node": second["route"][0],
+        "type": "closure",
+        "affected_movements": "departures",
+        "time_windows": [{"start_s": 30, "end_s": 90}],
+    }
+    (scenario / "aircraft.json").write_text(json.dumps(aircraft))
+    (scenario / "flight_plans.json").write_text(json.dumps(plans))
+    (scenario / "airport_constraints.json").write_text(json.dumps([closure]))
+
+    def manoeuvres(situation):
+        made = []
+        for conflict in situation.conflicts:
+            if conflict.aircraft == ["AC3"]:
+                change = apply_manoeuvre(situation, conflict, "AC3", "delay_or_hold", delay_s=1800)
+            else:
+                change = apply_manoeuvre(
+                    situation, conflict, "AC1", "level_change", new_cruise_altitude_ft=32000
+                )
+            made.append(
+                Manoeuvre(
+                    **change.model_dump(), conflict_id=conflict.conflict_id, rationale="forced"
+                )
+            )
+        return made
+
+    monkeypatch.setattr(main, "best_manoeuvres", manoeuvres)
+    monkeypatch.setattr(
+        main, "review_manoeuvres", reject_always({f"AC3-APT-{second['route'][0]}@60"})
+    )
+    return scenario, tmp_path / "out", "AC1-AC3@"
+
+
+def test_a_conflict_of_a_manoeuvre_not_flown_is_excused_if_the_report_says_so(not_flown):
+    scenario, out, pair = not_flown
+    result = run_once(scenario, out)
+    assert (result.status, result.approved, result.flagged) == ("ok", 1, 1)
+    report = out / REPORT_FILE
+    text = report.read_text()
+    assert f"**Requires human controller** `{pair}" in text
+    report.write_text(text.replace(pair, "AC9-AC9@"))  # the report does not say it
+    (left,) = residual_conflicts(scenario, out)
+    assert left.startswith(pair)
+    report.unlink()
+    assert residual_conflicts(scenario, out) == [left]
 
 
 def test_flagged_conflict_is_still_excused_if_its_time_changed():

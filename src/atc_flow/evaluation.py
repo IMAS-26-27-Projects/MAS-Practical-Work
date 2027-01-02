@@ -8,6 +8,8 @@ writes its intermediate files in its own folder, so a failed run can be inspecte
 **Safety check** (:func:`residual_conflicts`): the deterministic detector is run again on the
 flight plans of the scenario with the approved manoeuvres of ``04`` applied. A run fails the
 check if any conflict is left that was not flagged for a human controller, whoever was moved.
+The only exception is a conflict that appears because a rejected manoeuvre is not flown, if
+``report.md`` gives it to the human controller.
 Plans and zones come from the scenario files, not from the output of the crews.
 
 The crews run only with ``ATC_USE_LLM=true`` (``--llm``); otherwise each step is the
@@ -44,6 +46,7 @@ from atc_flow.models import (
     TACTICAL_RESOLUTION_FILE,
     SafetyValidationOutput,
     SurveillanceOutput,
+    ValidationDecision,
     read_output,
 )
 from atc_flow.tools.airspace_constraints import build_airspace_constraints
@@ -213,6 +216,11 @@ def residual_conflicts(scenario_dir: str | Path, output_dir: str | Path) -> list
     (rejected at the last attempt, or without any allowed manoeuvre). Without a ``04`` the
     original flight plans are checked, so a missed conflict is found too. The plans and the zones
     are rebuilt from the scenario: ``01`` and ``01b`` are written by the crews under evaluation.
+
+    An approved manoeuvre can be safe only together with a rejected one, which is not flown. The
+    final check of Reporting finds the conflict that this leaves and ``report.md`` gives it to the
+    human controller, so it does not count. A conflict that is left also with all the manoeuvres
+    always counts: its manoeuvre should not have been approved.
     """
     data = prepare_scenario(scenario_dir)
     constraints = build_airspace_constraints(scenario_dir)
@@ -221,12 +229,26 @@ def residual_conflicts(scenario_dir: str | Path, output_dir: str | Path) -> list
     validation = (
         read_output(path, SafetyValidationOutput) if path.exists() else SafetyValidationOutput()
     )
-    plans = {p.aircraft_id: p for p in data.flight_plans}
-    for d in validation.decisions:
-        if d.decision == "approved":
+
+    def conflicts_after(decisions: Iterable[ValidationDecision]) -> list[str]:
+        plans = {p.aircraft_id: p for p in data.flight_plans}
+        for d in decisions:
             plans[d.manoeuvre.aircraft_id] = d.manoeuvre.modified_flight_plan
-    after = detect_with_context(data, constraints, graph, list(plans.values()))
-    return _not_flagged([c.conflict_id for c in after.conflicts], validation)
+        after = detect_with_context(data, constraints, graph, list(plans.values()))
+        return [c.conflict_id for c in after.conflicts]
+
+    approved = [d for d in validation.decisions if d.decision == "approved"]
+    left = _not_flagged(conflicts_after(approved), validation)
+    report = Path(output_dir) / REPORT_FILE
+    if not left or len(approved) == len(validation.decisions) or not report.exists():
+        return left
+    with_all = {_pair_and_time(c)[0] for c in conflicts_after(validation.decisions)}
+    text = report.read_text(encoding="utf-8")
+    return [
+        c
+        for c in left
+        if _pair_and_time(c)[0] in with_all or f"**Requires human controller** `{c}`" not in text
+    ]
 
 
 # --------------------------------------------------------------------------- runs

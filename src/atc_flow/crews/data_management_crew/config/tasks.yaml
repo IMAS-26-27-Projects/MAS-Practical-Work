@@ -25,7 +25,8 @@ build_trajectories:
     none. Do not write positions, altitudes or times: code copies them from the tool.
   expected_output: >
     aircraft_ids, the list of every aircraft_id with a trajectory. It is empty if the tool returns
-    none.
+    none. Write the values, not the schema. For example, if the tool returns AC8 and AC9:
+    {"aircraft_ids": ["AC8", "AC9"]}
   agent: trajectory_planner
   context:
     - validate_scenario

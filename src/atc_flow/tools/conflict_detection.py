@@ -6,15 +6,16 @@ Ported from the course notebook ``docs/reference/ConflictDetection.ipynb`` with 
 * ``detect_conflicts`` returns the validation errors together with the conflicts (the notebook
   computed them but discarded them).
 
-The algorithm is unchanged: every aircraft follows its route at constant speed and cruise
+The algorithm is the same: every aircraft follows its route at constant speed and cruise
 altitude, positions are projected to a local plane in nautical miles, and for every pair of
 route segments that overlap in time we compute the closest point of approach. A conflict is a
 pair of aircraft that are simultaneously within ``lateral_threshold_nm`` horizontally AND
 ``vertical_threshold_ft`` vertically.
 
 Given the constraint zones of ``01b``, the same detector also reports the aircraft that are
-inside an active zone (``zone_conflicts``, geometry in :mod:`atc_flow.tools.zones`). Without
-zones the result is exactly the one of the notebook.
+inside an active zone (``zone_conflicts``, geometry in :mod:`atc_flow.tools.zones`). Given its wind
+samples, the ground speed of each route segment changes with the wind. Without zones and wind the
+result is exactly the one of the notebook.
 """
 
 from __future__ import annotations
