@@ -1,17 +1,35 @@
-# Skeleton (issue #13). Full definitions: see the crew issue (#43-#48).
+# Reporting crew (issue #48). Code gives the tools the files of the run and writes every fact of
+# report.md. The agents choose the reason of each instruction and write short texts. The first
+# task is left out when there is no approved manoeuvre.
 
 write_radio_instructions:
   description: >
-    Write the radio instruction of every approved manoeuvre in
-    {output_dir}/04_safety_validation.json.
+    First call the report_facts tool, without arguments, to see approved_manoeuvres and the
+    conflict that each one solves. Then call the radio_phraseology tool once for each approved
+    manoeuvre, with its conflict_id and the reason: traffic if the conflict is with another
+    aircraft, or weather, restricted_area or airport according to the source of the zone. An
+    answer without the tool is rejected.
+    Copy each conflict_id and each instruction exactly as the tool writes it. Do not write
+    instructions for conflicts that require a human controller.
   expected_output: >
-    One standard radio instruction per approved manoeuvre.
+    One message per approved manoeuvre: conflict_id, reason and instruction.
   agent: radio_communications_officer
 
 write_report:
   description: >
-    Write the ATC report of the scenario {scenario_dir} from the intermediate files in
-    {output_dir} and the radio instructions.
+    First call the report_facts tool, without arguments: an answer without the tool is rejected.
+    Then write three texts in English for the shift supervisor. Code adds the tables and lists, so
+    do not repeat every value.
+    situation: two to four sentences about the traffic, the zones and the conflicts found.
+    resolution: one to four sentences about the manoeuvres that were approved and why, and how
+    many conflicts are still open, with the number of counts.require_human_controller. If there
+    were no conflicts, say that no manoeuvre was needed.
+    controller_notes: one note for each conflict of require_human_controller, with what was tried
+    and what the human controller has to decide, and one for each conflict of
+    new_conflicts_with_only_the_approved_manoeuvres, with the clearances that are on hold until it
+    is solved. Leave the list empty if there are none.
+    Write numbers as digits, and numbers and ids exactly as the tool gives them. Do not convert
+    units, round or calculate. Use plain sentences, without Markdown.
   expected_output: >
-    The ATC report in Markdown.
+    situation, resolution and controller_notes (conflict_id and note).
   agent: report_officer

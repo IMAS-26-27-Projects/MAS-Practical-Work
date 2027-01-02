@@ -13,10 +13,10 @@ Each step is a deterministic placeholder (marked ``TODO(crew)``) until its crew 
 (#43-#48) replaces it with the crew kickoff. A step whose crew is ready runs the crew only when
 ``ATC_USE_LLM=true``; otherwise it keeps the deterministic code, so the flow runs end to end
 without an LLM (CI), the routers decide on real data and ``crewai flow plot`` draws the whole
-design. Ready: Data Management (#43), Surveillance & Conflict (#45), Tactical Resolution (#46) and
-Safety Validation (#47). If the LLM fails, the step uses the deterministic code and says so in the
-report: Surveillance records it in ``02``, the others in ``state.fallback_steps``. Every step reads
-and writes its intermediate file in ``output/`` with the models of ``models.py``.
+design. Ready: all but Airspace Constraints (#44). If the LLM fails, the step uses the
+deterministic code and says so in the report: Surveillance records it in ``02``, the others in
+``state.fallback_steps``. Every step reads and writes its intermediate file in ``output/`` with the
+models of ``models.py``.
 
 Tactical Resolution reads only ``02`` on the first attempt and only ``04`` on a retry; both
 files are self-contained (#32). The iteration counter lives in the flow state, so no agent can
@@ -42,6 +42,7 @@ from crewai.flow import Flow, listen, or_, router, start
 from pydantic import BaseModel, Field
 
 from atc_flow.crews.data_management_crew import run_data_management_crew
+from atc_flow.crews.reporting_crew import run_reporting_crew
 from atc_flow.crews.safety_validation_crew import run_safety_crew
 from atc_flow.crews.surveillance_crew.surveillance_crew import run_surveillance
 from atc_flow.crews.tactical_resolution_crew import run_tactical_crew
@@ -65,6 +66,7 @@ from atc_flow.models import (
 )
 from atc_flow.tools.data_management import prepare_scenario
 from atc_flow.tools.manoeuvres import best_manoeuvres, load_situation, tactical_output
+from atc_flow.tools.report import write_report
 from atc_flow.tools.validation import load_validation_case
 
 DEFAULT_SCENARIO = "data/scenarios/sample_conflict"
@@ -262,68 +264,16 @@ class ATCFlow(Flow[ATCState]):
 
     @listen(or_(NO_CONFLICTS, ALL_APPROVED, FLAGGED))
     def reporting(self):
-        """TODO(crew): Reporting Crew - write the ATC report in Markdown."""
-        data, surveillance = self.state.data, self.state.surveillance
-        lines = [
-            "# ATC Report (placeholder)",
-            "",
-            f"- Scenario: `{self.state.scenario_dir}`",
-            f"- Routes taken: {' -> '.join(f'`{r}`' for r in self.state.routes)}",
-            f"- Attempts of Tactical Resolution: {len(self.state.tactical_inputs)}",
-            f"- Invalid flight plans: {len(data.rejected_plans)}",
-        ]
-        if not data.flight_plans:
-            lines.append("- **No valid flight plan: there was nothing to check.**")
-        else:
-            lines.append(f"- Conflicts detected: {len(surveillance.conflicts)}")
-            classified = surveillance.classified_by
-            if surveillance.crew_error:
-                classified += f" (crew failed: {surveillance.crew_error})"
-            lines.append(f"- Conflicts classified by: {classified}")
-        lines.append("")
-        for conflict in surveillance.conflicts:
-            c = conflict.aircraft_conflict
-            if c is None:  # aircraft-zone conflicts arrive with #38
-                continue
-            lines.append(
-                f"- `{conflict.conflict_id}`: {c.aircraft_1} vs {c.aircraft_2} at t={c.time_s} s, "
-                f"{c.horizontal_distance_nm} NM / {c.vertical_distance_ft} ft "
-                f"(segments {'-'.join(c.segment_1)} / {'-'.join(c.segment_2)}), "
-                f"{conflict.conflict_type}, severity {conflict.severity}"
-            )
-        if self.state.validation is not None:
-            lines.append("")
-            for d in self.state.validation.decisions:
-                m = d.manoeuvre
-                if d.decision == "approved":
-                    lines.append(
-                        f"- Approved `{d.conflict_id}`: {m.aircraft_id} {m.type}, "
-                        f"cruise {m.modified_flight_plan.cruise_altitude_ft:g} ft"
-                    )
-                else:
-                    lines.append(
-                        f"- **Requires human controller** `{d.conflict_id}`: last manoeuvre "
-                        f"{m.aircraft_id} {m.type}, rejected because: {d.reason} "
-                        f"({len(d.earlier_attempts) + 1} attempts)"
-                    )
-            for u in self.state.validation.unsolved:
-                line = f"- **Requires human controller** `{u.conflict_id}`: no allowed manoeuvre"
-                if u.earlier_attempts:
-                    last = u.earlier_attempts[-1]
-                    line += (
-                        f" left, last manoeuvre {last.manoeuvre.aircraft_id} "
-                        f"{last.manoeuvre.type}, rejected because: {last.reason} "
-                        f"({len(u.earlier_attempts)} attempts)"
-                    )
-                lines.append(line)
-        lines += [f"- LLM failed, decided by code: {step}" for step in self.state.fallback_steps]
-        for rejected in data.rejected_plans:
-            errors = "; ".join(rejected.errors)
-            lines.append(f"- Rejected plan {rejected.aircraft_id} (not checked): {errors}")
-        path = self._path(REPORT_FILE)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        print(f"Report written to {path}")
+        """Reporting Crew (#48), or the same report with texts by code without an LLM."""
+        folder, routes, steps = self.state.output_dir, self.state.routes, self.state.fallback_steps
+        written = (
+            self._run_crew("reporting", lambda: run_reporting_crew(folder, routes, steps))
+            if llm_enabled()
+            else None
+        )
+        if written is None:
+            write_report(folder, routes=routes, fallback_steps=steps)
+        print(f"Report written to {self._path(REPORT_FILE)}")
 
 
 def kickoff():

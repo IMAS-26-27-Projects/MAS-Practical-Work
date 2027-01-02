@@ -31,6 +31,7 @@ from atc_flow.models import (
     DATA_MANAGEMENT_FILE,
     SAFETY_VALIDATION_FILE,
     DataManagementOutput,
+    InstructionReason,
     Manoeuvre,
     SafetyValidationOutput,
     read_output,
@@ -47,7 +48,7 @@ Template = Literal[
     "proceed_direct",
     "reroute",
 ]
-Reason = Literal["traffic", "weather", "restricted_area", "airport"]
+Reason = InstructionReason
 
 # Template -> (text, parameters). The aircraft id and the reason are added to every template.
 TEMPLATES: dict[str, tuple[str, tuple[str, ...]]] = {
