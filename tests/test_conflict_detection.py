@@ -58,8 +58,15 @@ def test_invalid_plans_are_reported_not_raised():
     assert "unknown route node: Z" in errors["AC1"]
 
 
-@pytest.mark.parametrize("scenario", sorted(p.name for p in SCENARIOS.iterdir() if p.is_dir()))
+# Wrong on purpose: test_scenarios.py checks its errors one by one.
+INVALID_ON_PURPOSE = {"invalid_plans"}
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    sorted({p.name for p in SCENARIOS.iterdir() if p.is_dir()} - INVALID_ON_PURPOSE),
+)
 def test_every_scenario_is_valid(scenario):
-    """Data contract: every scenario folder loads and all its flight plans are valid."""
+    """Data contract: every other scenario folder loads and all its flight plans are valid."""
     result = detect_conflicts_in_scenario(SCENARIOS / scenario)
     assert result.validation_errors == []

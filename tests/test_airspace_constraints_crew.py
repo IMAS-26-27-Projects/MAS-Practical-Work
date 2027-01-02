@@ -348,7 +348,11 @@ def test_merge_crew_outputs_rejects_duplicate_zone_ids(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures(
-    "data_by_code", "surveillance_by_code", "tactical_by_code", "safety_by_code"
+    "data_by_code",
+    "surveillance_by_code",
+    "tactical_by_code",
+    "safety_by_code",
+    "reporting_by_code",
 )
 def test_flow_falls_back_and_records_step_when_llm_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
